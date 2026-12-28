@@ -145,16 +145,24 @@ class TemplateStore(context: Context) {
             accentHex = "#FF6B35",
             lutId = "matinee_35",
             intensity = 0.78f,
+            warmth = -0.03f,
             contrast = 0.14f,
             clarity = 0.12f,
             blacks = -0.08f,
-            highlightRolloff = 0.55f,
+            highlightRolloff = 0.44f,
             colorDensity = 0.45f,
             vibrance = 0.08f,
             lensSoftness = 0.16f,
             chromaAberration = 0.10f,
             halation = 0.34f,
             bloom = 0.14f,
+            // 1986 HK print temperature contrast: cool cyan-teal shadow toe
+            // against gently warm amber highlights (no warm-chocolate shadows,
+            // no buttery-yellow cloud cores).
+            shadowHue = 200f,
+            shadowSat = 0.19f,
+            highlightHue = 42f,
+            highlightSat = 0.10f,
             grain = 0.32f,
             grainSize = 0.36f,
             grainSoftness = 0.55f,
@@ -169,7 +177,7 @@ class TemplateStore(context: Context) {
 
     companion object {
         private const val KEY_SEED_VERSION = "preset_seed_version"
-        private const val CURRENT_SEED_VERSION = 4
+        private const val CURRENT_SEED_VERSION = 5
 
         fun toJson(p: CinemaLookParams): JSONObject = JSONObject().apply {
             put("schema", 2)
