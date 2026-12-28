@@ -1,0 +1,700 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_canvas">
+
+    <!-- Dedicated flex-like viewport between top bar and bottom controls (zero UI overlap) -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/viewfinderContainer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="6dp"
+        app:layout_constraintBottom_toTopOf="@id/scrubberStack"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topTelemetryBar">
+
+        <!-- Unobstructed live GLES3 viewfinder (fit-contain 9:16 inside flex region) -->
+        <SurfaceView
+            android:id="@+id/viewfinderSurface"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintDimensionRatio="9:16"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- Focus / AE reticle (56dp amber square) -->
+        <View
+            android:id="@+id/focusReticle"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- [AF·L] Lock Pill shown when AF/AE is locked via long-press -->
+        <TextView
+            android:id="@+id/afLockBadge"
+            style="@style/ReelLits.CapsulePill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_capsule_pill"
+            android:text="AF·L"
+            android:textColor="@color/accent_primary"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="@id/viewfinderSurface"
+            app:layout_constraintStart_toStartOf="@id/viewfinderSurface"
+            app:layout_constraintTop_toTopOf="@id/viewfinderSurface" />
+
+        <!-- ORIGINAL pill shown during Before/After bypass -->
+        <TextView
+            android:id="@+id/originalBadge"
+            style="@style/ReelLits.CapsulePill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_capsule_pill"
+            android:text="@string/badge_original"
+            android:textColor="@color/accent_primary"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="@id/viewfinderSurface"
+            app:layout_constraintStart_toStartOf="@id/viewfinderSurface"
+            app:layout_constraintTop_toBottomOf="@id/afLockBadge" />
+
+        <!-- Live compact RGB + Luma histogram (toggled via settings drawer) -->
+        <com.reellits.app.ui.views.LiveHistogramView
+            android:id="@+id/liveHistogram"
+            android:layout_width="112dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="@id/viewfinderSurface"
+            app:layout_constraintTop_toTopOf="@id/viewfinderSurface" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Ultra-clean 3-zone Top Telemetry Bar -->
+    <LinearLayout
+        android:id="@+id/topTelemetryBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_canvas"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <!-- Left: Combined Format Pill -->
+        <TextView
+            android:id="@+id/pillFormat"
+            style="@style/ReelLits.CapsulePill"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_capsule_pill"
+            android:minWidth="44dp"
+            android:text="24 FPS · 1080P" />
+
+        <!-- Center: Recording timer ONLY (blank while idle) -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/recTimer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:text="● 00:00"
+                android:textColor="@color/accent_record"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Right: Settings (⚙) & conditional Updater (↑N) -->
+        <TextView
+            android:id="@+id/btnOverflow"
+            style="@style/ReelLits.CapsulePill"
+            android:layout_width="44dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_capsule_pill"
+            android:text="⚙"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/btnUpdateBadge"
+            style="@style/ReelLits.CapsulePill"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_capsule_pill"
+            android:text="@string/action_update"
+            android:textColor="@color/accent_primary"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Inline Format Popover (FPS / Resolution / Aspect Ratio) -->
+    <LinearLayout
+        android:id="@+id/formatPopover"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topTelemetryBar">
+
+        <LinearLayout
+            android:id="@+id/popoverFpsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+
+        <LinearLayout
+            android:id="@+id/popoverResRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal" />
+
+        <LinearLayout
+            android:id="@+id/popoverAspectRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal" />
+    </LinearLayout>
+
+    <!-- Consolidated Settings Sheet (Presets, Viewfinder/Audio, Updates & About) -->
+    <LinearLayout
+        android:id="@+id/overflowDrawer"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_card"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topTelemetryBar">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Settings"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCloseSettings"
+                style="@style/ReelLits.CapsulePill"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_pill_control"
+                android:text="@string/action_done"
+                android:textColor="@color/accent_primary" />
+        </LinearLayout>
+
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- PRESETS -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="PRESETS &amp; LUTS"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnSettingsNewPreset"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="+ New Preset"
+                        android:textColor="@color/accent_primary" />
+
+                    <TextView
+                        android:id="@+id/btnSettingsDuplicatePreset"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Duplicate Active" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnSettingsImportPreset"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Import .phoslit" />
+
+                    <TextView
+                        android:id="@+id/btnSettingsExportPreset"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Export .phoslit" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnSettingsImportLut"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_pill_control"
+                    android:text="Import .cube LUT" />
+
+                <!-- VIEWFINDER & RECORDING -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="VIEWFINDER &amp; RECORDING"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/drawerZebra"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Zebra" />
+
+                    <TextView
+                        android:id="@+id/drawerHistogram"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Histogram" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/drawerAudio"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Audio: ON"
+                        android:textColor="@color/accent_primary" />
+
+                    <TextView
+                        android:id="@+id/drawerCompare"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Before / After" />
+                </LinearLayout>
+
+                <!-- UPDATES & ABOUT -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="UPDATES &amp; ABOUT"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/settingsUpdateStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFeatureSettings="tnum"
+                    android:text="reelLits"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnSettingsCheckUpdate"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Check for Updates" />
+
+                    <TextView
+                        android:id="@+id/btnSettingsInstallUpdate"
+                        style="@style/ReelLits.CapsulePill"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_control"
+                        android:text="Install Update"
+                        android:textColor="@color/accent_primary"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
+
+    <!-- Persistent Horizontal EV / Shutter Scrubber Stack -->
+    <LinearLayout
+        android:id="@+id/scrubberStack"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        app:layout_constraintBottom_toTopOf="@id/lensCapsule"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/scrubberReadout"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:text="EV 0.0"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <com.reellits.app.ui.views.ExposureScrubberView
+            android:id="@+id/exposureScrubber"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="2dp" />
+
+        <!-- 4-pill Exposure Strip: AUTO master + explicit EV / ISO / SS.
+             All pills keep >=44dp touch targets (text visually ~30dp tall). -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pillAuto"
+                style="@style/ReelLits.CapsulePill"
+                android:layout_width="wrap_content"
+                android:minWidth="66dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_capsule_pill"
+                android:text="AUTO"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pillEv"
+                style="@style/ReelLits.CapsulePill"
+                android:layout_width="wrap_content"
+                android:minWidth="82dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_capsule_pill"
+                android:fontFeatureSettings="tnum"
+                android:text="EV +0.0"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pillIso"
+                style="@style/ReelLits.CapsulePill"
+                android:layout_width="wrap_content"
+                android:minWidth="80dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_capsule_pill"
+                android:fontFeatureSettings="tnum"
+                android:text="ISO 100"
+                android:textColor="@color/pill_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pillSs"
+                style="@style/ReelLits.CapsulePill"
+                android:layout_width="wrap_content"
+                android:minWidth="78dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_capsule_pill"
+                android:fontFeatureSettings="tnum"
+                android:text="1/48s"
+                android:textColor="@color/pill_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Floating Lens Switcher Capsule -->
+    <LinearLayout
+        android:id="@+id/lensCapsule"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_capsule_pill"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        app:layout_constraintBottom_toTopOf="@id/bottomDeck"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Unified Bottom Deck (CAMERA <-> PRESET_EDITOR) -->
+    <FrameLayout
+        android:id="@+id/bottomDeck"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@color/surface_capsule"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <!-- State A: CAMERA -->
+        <LinearLayout
+            android:id="@+id/cameraDeck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="10dp"
+            android:paddingBottom="18dp">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/presetRecycler"
+                android:layout_width="match_parent"
+                android:layout_height="76dp"
+                android:clipToPadding="false"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="84dp"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnDockLut"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="64dp"
+                    android:layout_height="44dp"
+                    android:text="@string/action_import_lut" />
+
+                <FrameLayout
+                    android:id="@+id/shutterButton"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:layout_marginStart="42dp"
+                    android:layout_marginEnd="42dp"
+                    android:contentDescription="Record">
+
+                    <View
+                        android:id="@+id/shutterOuterRing"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+
+                    <View
+                        android:id="@+id/shutterInner"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_gravity="center" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/btnDockEdit"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="64dp"
+                    android:layout_height="44dp"
+                    android:text="@string/action_edit"
+                    android:textColor="@color/accent_primary" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- State B: PRESET_EDITOR -->
+        <LinearLayout
+            android:id="@+id/editorDeck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="14dp"
+            android:visibility="gone">
+
+            <!-- Editor Header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/editorPresetName"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_control"
+                    android:hint="Preset name"
+                    android:imeOptions="actionDone"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnUndo"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="↺" />
+
+                <TextView
+                    android:id="@+id/btnRedo"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:text="↻" />
+
+                <TextView
+                    android:id="@+id/btnResetTab"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:text="Reset" />
+
+                <TextView
+                    android:id="@+id/btnEditorDone"
+                    style="@style/ReelLits.CapsulePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="@string/action_done"
+                    android:textColor="@color/accent_primary" />
+            </LinearLayout>
+
+            <!-- 10-Tab Horizontally Scrollable Bar -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/editorTabBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- Height-capped parameter scroll area (~260dp) so live viewfinder stays unobstructed -->
+            <androidx.core.widget.NestedScrollView
+                android:id="@+id/editorScroll"
+                android:layout_width="match_parent"
+                android:layout_height="260dp"
+                android:layout_marginTop="8dp">
+
+                <LinearLayout
+                    android:id="@+id/editorContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </androidx.core.widget.NestedScrollView>
+        </LinearLayout>
+    </FrameLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>
