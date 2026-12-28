@@ -107,7 +107,6 @@ class OffscreenFilmBaker {
     private var compositeChromaLoc = -1
     private var compositeGrainSizeLoc = -1
     private var compositeFadeLoc = -1
-    private var compositeTexelSizeLoc = -1
     private var compositeSoftnessLoc = -1
     private var compositeRolloffLoc = -1
     private var compositeColorGrainLoc = -1
@@ -473,7 +472,6 @@ class OffscreenFilmBaker {
         compositeChromaLoc = GLES30.glGetUniformLocation(compositeProgram, "uChromaAberration")
         compositeGrainSizeLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainSize")
         compositeFadeLoc = GLES30.glGetUniformLocation(compositeProgram, "uFade")
-        compositeTexelSizeLoc = GLES30.glGetUniformLocation(compositeProgram, "uTexelSize")
         compositeSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uLensSoftness")
         compositeRolloffLoc = GLES30.glGetUniformLocation(compositeProgram, "uHighlightRolloff")
         compositeColorGrainLoc = GLES30.glGetUniformLocation(compositeProgram, "uColorGrain")
@@ -751,7 +749,6 @@ class OffscreenFilmBaker {
                 GLES30.glUniform1f(compositeChromaLoc, look.chromaAberration.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeGrainSizeLoc, look.grainSize.coerceIn(0.5f, 2.5f))
                 GLES30.glUniform1f(compositeFadeLoc, look.fade.coerceIn(0f, 1f))
-                GLES30.glUniform2f(compositeTexelSizeLoc, 1f / srcW, 1f / srcH)
                 GLES30.glUniform1f(compositeSoftnessLoc, look.lensSoftness.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeRolloffLoc, look.highlightRolloff.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeColorGrainLoc, look.colorGrain.coerceIn(0f, 1f))

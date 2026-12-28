@@ -1297,7 +1297,7 @@ class CinemaRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curveTextureId)
         GLES30.glTexImage2D(
-            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 256, 1, 0,
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 256, 1, 0,
             GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, curveBytes
         )
     }
@@ -2036,7 +2036,7 @@ void main() {
         float sat = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
         if (maxC > 1e-4 && sat > 1e-4) {
             // Protect near-black noise while keeping saturated deep blues active
-            float shadowGuard = smoothstep(0.02, 0.14, maxC);
+            float shadowGuard = smoothstep(0.02, 0.18, maxC);
             // Taper dye darkening out of clipped/near-white clouds so blue sky
             // never gets carved with sharp solarized borders at cloud edges
             float highlightGuard = 1.0 - smoothstep(0.72, 0.96, maxC);
@@ -2143,7 +2143,7 @@ void main() {
     if (uColorGrain > 0.001) {
         float cgScale = mix(1.0, 3.2, clamp(uGrainSize, 0.0, 1.0));
         vec2 dyeCell = floor(surfUv * (820.0 / cgScale));
-        float dyeSeed = fract(uTime) * 257.0;
+        float dyeSeed = mod(uTime * 257.0, 4096.0);
         float nr = hash12(dyeCell + dyeSeed + vec2(0.0, 0.0)) - 0.5;
         float ng = hash12(dyeCell + dyeSeed + vec2(31.7, 11.3)) - 0.5;
         float nb = hash12(dyeCell + dyeSeed + vec2(57.1, 91.7)) - 0.5;

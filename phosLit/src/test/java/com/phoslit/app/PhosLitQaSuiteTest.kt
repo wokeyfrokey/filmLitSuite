@@ -589,6 +589,29 @@ class PhosLitQaSuiteTest {
                 .readText().replace("\r\n", "\n")
             assertTrue("reelLit must not hardcode NOISE_REDUCTION_MODE_FAST",
                 !reelCamera.contains("CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST"))
+            assertTrue("reelLit shadowGuard must use smoothstep(0.02, 0.18, maxC)",
+                reelRenderer.contains("smoothstep(0.02, 0.18, maxC)"))
+            assertTrue("reelLit must not use 1-second fract(uTime) * grain seed wrap",
+                !reelRenderer.contains("fract(uTime) *"))
+            val reelRecorder = File(reelSrcDir, "main/java/com/reellits/app/video/FilmVideoRecorder.kt")
+                .readText().replace("\r\n", "\n")
+            assertTrue("FilmVideoRecorder must tag BT709 / SDR_VIDEO / LIMITED",
+                reelRecorder.contains("COLOR_STANDARD_BT709") &&
+                    reelRecorder.contains("COLOR_TRANSFER_SDR_VIDEO") &&
+                    reelRecorder.contains("COLOR_RANGE_LIMITED"))
+        }
+        // Color-science invariants locked in phosLit.
+        assertTrue("phosLit shadowGuard must use smoothstep(0.02, 0.18, maxC)",
+            renderer.contains("smoothstep(0.02, 0.18, maxC)"))
+        assertTrue("phosLit must keep HDR headroom before Stage 2B",
+            renderer.contains("float stage2Max = (effRolloff > 0.001) ? 4.0 : 1.0;"))
+        assertTrue("phosLit must not keep dead uTexelSize uniform",
+            !renderer.contains("uniform highp vec2 uTexelSize;"))
+        assertTrue("phosLit must not use 1-second fract(uTime) * grain seed wrap",
+            !renderer.contains("fract(uTime) *"))
+        for (bt601 in listOf("0.299", "0.587", "0.114")) {
+            assertTrue("phosLit LutRenderer must not contain BT.601 weight $bt601",
+                !renderer.contains(bt601))
         }
 
         // 2) HK 1986 Print present in phosLit built-in catalog.

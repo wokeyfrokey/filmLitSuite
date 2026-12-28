@@ -115,7 +115,6 @@ class UiParityAuditTest {
         // literally same normalized expression on both sides.
         val allowlisted = setOf(
             "uTime",            // animated elapsed vs fixed bake seed
-            "uTexelSize",       // sensor texel vs source texel (same formula shape)
             "uHalationTexel",   // view quarter-res grid vs 360px reference grid
             "uTexelStep",       // blur steps follow each pass' grid sizes
             "uLutSize",         // uploaded table size (tracked identically)

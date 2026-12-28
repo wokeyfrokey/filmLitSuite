@@ -152,7 +152,8 @@ object FilmMath {
         val hiMask = smooth(0.5f, 1.0f, toneLuma)
         val shMask = 1f - smooth(0f, 0.5f, toneLuma)
         val toneBoost = l.highlights * 0.35f * hiMask + l.shadows * 0.45f * shMask
-        for (i in 0..2) c[i] = (c[i] * (1f + toneBoost)).coerceIn(0f, 1f)
+        val stage2Max = if (effRolloff > 0.001f) 4f else 1f
+        for (i in 0..2) c[i] = (c[i] * (1f + toneBoost)).coerceIn(0f, stage2Max)
 
         // 2a) Whites / Blacks (masked additive, beyond Highlights/Shadows).
         if (kotlin.math.abs(l.whites) > 0.001f) {
@@ -171,7 +172,7 @@ object FilmMath {
             val dhLuma = luma(c)
             val veil = 1f - smooth(0f, 0.65f, dhLuma)
             for (i in 0..2) {
-                c[i] = (c[i] * (1f + l.dehaze * 0.25f * veil) - l.dehaze * 0.10f * veil).coerceIn(0f, 1f)
+                c[i] = (c[i] * (1f + l.dehaze * 0.25f * veil) - l.dehaze * 0.10f * veil).coerceIn(0f, stage2Max)
             }
         }
 
@@ -330,7 +331,7 @@ object FilmMath {
             val minC = min(r0, min(g0, b0))
             val sat = if (maxC > 1e-4f) (maxC - minC) / maxC else 0f
             if (maxC > 1e-4f && sat > 1e-4f) {
-                val shadowGuard = smooth(0.02f, 0.14f, maxC)
+                val shadowGuard = smooth(0.02f, 0.18f, maxC)
                 val highlightGuard = 1f - smooth(0.72f, 0.96f, maxC)
                 val satCurve = smooth(0.02f, 0.65f, sat.coerceIn(0f, 1f))
                 val yellowProt = ((min(r0, g0) - b0) / max(maxC, 1e-4f)).coerceIn(0f, 1f)

@@ -186,7 +186,6 @@ class LutRenderer(
     private var compositeChromaLoc = -1
     private var compositeGrainSizeLoc = -1
     private var compositeFadeLoc = -1
-    private var compositeTexelSizeLoc = -1
     private var compositeSoftnessLoc = -1
     private var compositeRolloffLoc = -1
     private var compositeColorGrainLoc = -1
@@ -461,9 +460,6 @@ class LutRenderer(
         GLES30.glUniform1f(compositeChromaLoc, look.chromaAberration.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeGrainSizeLoc, look.grainSize.coerceIn(0.5f, 2.5f))
         GLES30.glUniform1f(compositeFadeLoc, look.fade.coerceIn(0f, 1f))
-        val texelW = if (sourceWidth > 0) 1f / sourceWidth else 1f / viewWidth
-        val texelH = if (sourceHeight > 0) 1f / sourceHeight else 1f / viewHeight
-        GLES30.glUniform2f(compositeTexelSizeLoc, texelW, texelH)
         GLES30.glUniform1f(compositeSoftnessLoc, look.lensSoftness.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeRolloffLoc, look.highlightRolloff.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeColorGrainLoc, look.colorGrain.coerceIn(0f, 1f))
@@ -804,7 +800,6 @@ class LutRenderer(
         compositeChromaLoc = GLES30.glGetUniformLocation(compositeProgram, "uChromaAberration")
         compositeGrainSizeLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainSize")
         compositeFadeLoc = GLES30.glGetUniformLocation(compositeProgram, "uFade")
-        compositeTexelSizeLoc = GLES30.glGetUniformLocation(compositeProgram, "uTexelSize")
         compositeSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uLensSoftness")
         compositeRolloffLoc = GLES30.glGetUniformLocation(compositeProgram, "uHighlightRolloff")
         compositeColorGrainLoc = GLES30.glGetUniformLocation(compositeProgram, "uColorGrain")
@@ -1346,7 +1341,6 @@ uniform float uGrainSize;
 uniform float uFade;
 
 // Vintage optical/photochemical physics layer (all 0 = untouched .cube path).
-uniform highp vec2 uTexelSize;
 uniform float uLensSoftness;
 uniform float uHighlightRolloff;
 uniform float uColorGrain;
@@ -1593,12 +1587,13 @@ void main() {
         baseColor.b *= (1.0 + uTint * 0.07);
         baseColor.g *= (1.0 - uTint * 0.14);
     }
+    float stage2Max = (effRolloff > 0.001) ? 4.0 : 1.0;
     baseColor = (baseColor - 0.5) * effContrast + 0.5;
     float toneLuma = dot(clamp(baseColor, 0.0, 1.0), LUMA_W);
     float hiMask = smoothstep(0.5, 1.0, toneLuma);
     float shMask = 1.0 - smoothstep(0.0, 0.5, toneLuma);
     baseColor += baseColor * (uHighlights * 0.35 * hiMask + uShadows * 0.45 * shMask);
-    baseColor = clamp(baseColor, 0.0, 1.0);
+    baseColor = clamp(baseColor, 0.0, stage2Max);
 
     if (abs(uWhites) > 0.001) {
         baseColor += vec3(uWhites * 0.35) * smoothstep(0.5, 1.0, toneLuma);
@@ -1612,7 +1607,7 @@ void main() {
         float dhLuma = dot(clamp(baseColor, 0.0, 1.0), LUMA_W);
         float veil = 1.0 - smoothstep(0.0, 0.65, dhLuma);
         baseColor = baseColor * (1.0 + uDehaze * 0.25 * veil) - uDehaze * 0.10 * veil;
-        baseColor = clamp(baseColor, 0.0, 1.0);
+        baseColor = clamp(baseColor, 0.0, stage2Max);
     }
 
     if (abs(uClarity) > 0.001) {
@@ -1622,7 +1617,7 @@ void main() {
         float midMask = 4.0 * clLuma * (1.0 - clLuma);
         float targetLuma = max(clLuma + (clLuma - lowLuma) * (uClarity * 0.90 * midMask), 0.0);
         float lumaScale = clamp(targetLuma / max(clLuma, 1e-4), 0.35, 2.25);
-        baseColor = clamp(baseColor * lumaScale, 0.0, 1.0);
+        baseColor = clamp(baseColor * lumaScale, 0.0, stage2Max);
     }
 
     // --- 2a''') Pushed shadow-toe tint drift (photochemical olive-cool cast on pushes).
@@ -1652,6 +1647,7 @@ void main() {
             vec3 warmBase = vec3(pathLuma) * vec3(1.0, 0.985, 0.955);
             baseColor = clamp(mix(compressed, warmBase, clamp(desatAmt, 0.0, 0.60)), 0.0, 1.0);
         }
+        baseColor = clamp(baseColor, 0.0, 1.0);
     }
 
     // --- 2b) Tone curve from the CPU-baked 256x1 ramp (r=luma, g=red, b=green, a=blue):
@@ -1749,7 +1745,7 @@ void main() {
         float minC = min(min(cdIn.r, cdIn.g), cdIn.b);
         float sat = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
         if (maxC > 1e-4 && sat > 1e-4) {
-            float shadowGuard = smoothstep(0.02, 0.14, maxC);
+            float shadowGuard = smoothstep(0.02, 0.18, maxC);
             float highlightGuard = 1.0 - smoothstep(0.72, 0.96, maxC);
             float satCurve = smoothstep(0.02, 0.65, clamp(sat, 0.0, 1.0));
             float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
@@ -1838,7 +1834,7 @@ void main() {
                 delta += dyeNoise * (effGrain * grainAmp * grainWeight);
             } else {
                 highp vec2 grainCell = floor(vScreenUv * uPixelScale * (520.0 / effGrainSize));
-                highp float n = hash12(grainCell + fract(uTime) * 257.0) - 0.5;
+                highp float n = hash12(grainCell + mod(uTime * 257.0, 4096.0)) - 0.5;
                 float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
                 delta += vec3(n * effGrain * grainWeight * 0.48);
             }
@@ -1847,7 +1843,7 @@ void main() {
             // Un-nested from grainWeight toe suppression: strongest in shadows (luma 0.0-0.2).
             highp vec2 clumpCell = floor(vScreenUv * uPixelScale * (210.0 / effGrainSize));
             highp float nc = hash12(
-                clumpCell + vec2(31.7, 57.1) + fract(uTime) * 91.0) - 0.5;
+                clumpCell + vec2(31.7, 57.1) + mod(uTime * 91.0, 4096.0)) - 0.5;
             float shadowBias = 1.0 - smoothstep(0.0, 0.65, grainLuma);
             float clumpAmp = max(effGrain, 0.16) * (0.25 + 0.75 * shadowBias * shadowBias);
             delta += vec3(nc * uGrainClump * clumpAmp * 0.42);
@@ -1860,7 +1856,7 @@ void main() {
     //         a scanned color negative instead of uniform monochrome static.
     if (uColorGrain > 0.001) {
         highp vec2 dyeCell = floor(vScreenUv * uPixelScale * (500.0 / effGrainSize));
-        highp float dyeSeed = fract(uTime) * 257.0;
+        highp float dyeSeed = mod(uTime * 257.0, 4096.0);
         highp float nr = hash12(dyeCell + dyeSeed + vec2(0.0, 0.0)) - 0.5;
         highp float ng = hash12(dyeCell + dyeSeed + vec2(31.7, 11.3)) - 0.5;
         highp float nb = hash12(dyeCell + dyeSeed + vec2(57.1, 91.7)) - 0.5;
