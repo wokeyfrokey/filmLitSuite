@@ -546,9 +546,13 @@ class CinemaCameraController(
         val surface = previewSurface ?: return
         builder.addTarget(surface)
 
-        // Clean HAL stream: disable synthetic sharpening & NR
+        // Clean HAL stream: EDGE_MODE stays OFF (no synthetic sharpening halos),
+        // but NOISE_REDUCTION_MODE_FAST (video-appropriate minimal NR) keeps raw
+        // sensor gain noise from showing up as chunky chroma "grain" whenever
+        // the camera pans into dimmer light (AE raises ISO and motion defeats
+        // residual temporal smoothing). Our film grain shader supplies texture.
         builder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
-        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
         builder.set(
             CaptureRequest.CONTROL_AF_MODE,
             if (aeAfLocked) CaptureRequest.CONTROL_AF_MODE_AUTO else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
