@@ -1,0 +1,81 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Gradle & Kotlin build outputs
+.gradle/
+.kotlin/
+build/
+*/build/
+app/build/
+phosLit/build/
+reelLit/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration & secrets (NEVER commit these)
+local.properties
+*.jks
+*.keystore
+*.pepk
+*.p12
+*.pem
+release.jks
+keystore.properties
+github.properties
+*.env
+.env
+.env.*
+*base64*.txt
+keystore_base64.txt
+
+# CI release staging artifacts
+phosLit-latest.apk
+reelLits-latest.apk
+reelLit-latest.apk
+version.json
+phosLit-version.json
+reelLit-version.json
+
+# Local signing & updater helper binaries (keep source .cs / .py)
+tools/*.exe
+*/tools/*.exe
+android-github-updater-kit.zip
+
+# Android Studio / IntelliJ IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+workspace.xml
+tasks.xml
+usage.statistics.xml
+assetWizardSettings.xml
+
+# Logs, Crash Dumps & Profiler
+*.log
+*.hprof
+hs_err_pid*
+
+# OS-specific files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Temporary media / exported test files
+*.mp4
+*.cube
+
+# Editor / agent metadata
+.serena/
