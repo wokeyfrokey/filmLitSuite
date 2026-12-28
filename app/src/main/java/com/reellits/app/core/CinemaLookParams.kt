@@ -36,12 +36,12 @@ enum class LightLeakTone(val label: String) {
 
 enum class HslBand(val label: String, val centerHueDeg: Float) {
     RED("Red", 0f),
-    ORANGE("Orange", 45f),
-    YELLOW("Yellow", 90f),
-    GREEN("Green", 135f),
+    ORANGE("Orange", 30f),
+    YELLOW("Yellow", 60f),
+    GREEN("Green", 120f),
     AQUA("Aqua", 180f),
-    BLUE("Blue", 225f),
-    PURPLE("Purple", 270f),
+    BLUE("Blue", 240f),
+    PURPLE("Purple", 275f),
     MAGENTA("Magenta", 315f)
 }
 
@@ -109,6 +109,7 @@ data class CinemaLookParams(
     // Color & 8-Band HSL Mixer
     val vibrance: Float = 0f,             // -1..1
     val saturation: Float = 0f,           // -1..1
+    val colorDensity: Float = 0f,         // 0.0..1.0 — Stage 6B subtractive CMY dye density
     val hslBands: List<HslAdjustment> = DEFAULT_HSL_BANDS,
 
     // Grading / Split Toning
@@ -137,6 +138,8 @@ data class CinemaLookParams(
     val highlightRolloff: Float = 0f,     // 0..1
     val grain: Float = 0f,                // 0..1
     val grainSize: Float = 0.5f,          // 0..1
+    val grainSoftness: Float = 0f,        // 0.0..1.0 — Stage 7 organic two-octave dye-cloud softness
+    val grainColor: Float = 0f,           // 0.0..1.0 — Stage 7 3-layer CMY chromatic grain
     val colorGrain: Float = 0f,           // 0..1
     val lightLeak: Float = 0f,            // 0..1
     val fade: Float = 0f,                 // 0..1

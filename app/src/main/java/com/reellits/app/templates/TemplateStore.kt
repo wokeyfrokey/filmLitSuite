@@ -41,8 +41,9 @@ class TemplateStore(context: Context) {
         // preserved untouched. (Edits made to a built-in stock are intentionally
         // reverted here so existing installs receive the corrected recipes.)
         if (prefs.getInt(KEY_SEED_VERSION, 0) < CURRENT_SEED_VERSION) {
-            val builtInIds = BuiltInFilmLuts.catalog.map { it.id }.toSet()
-            val merged = defaultPresets() + stored.filterNot { it.id in builtInIds }
+            val fresh = defaultPresets()
+            val builtInIds = fresh.map { it.id }.toSet()
+            val merged = fresh + stored.filterNot { it.id in builtInIds }
             saveAll(merged)
             prefs.edit().putInt(KEY_SEED_VERSION, CURRENT_SEED_VERSION).apply()
             return merged
@@ -134,11 +135,41 @@ class TemplateStore(context: Context) {
             )
             else -> base
         }
-    }
+    } + listOf(
+        // Film-print tangibility preset (HK 1986 Print): print-paper shoulder,
+        // subtractive CMY dye density, soft CMY dye-cloud grain.
+        CinemaLookParams(
+            id = "hk_1986_print",
+            name = "HK 1986 Print",
+            iconKey = "cinema",
+            accentHex = "#FF6B35",
+            lutId = "matinee_35",
+            intensity = 0.78f,
+            contrast = 0.14f,
+            clarity = 0.12f,
+            blacks = -0.08f,
+            highlightRolloff = 0.55f,
+            colorDensity = 0.45f,
+            vibrance = 0.08f,
+            lensSoftness = 0.16f,
+            chromaAberration = 0.10f,
+            halation = 0.34f,
+            bloom = 0.14f,
+            grain = 0.32f,
+            grainSize = 0.36f,
+            grainSoftness = 0.55f,
+            grainColor = 0.35f,
+            fade = 0.10f,
+            vignette = 0.24f,
+            gateWeave = 0.08f,
+            flicker = 0.06f,
+            aspectGate = AspectGate.ACADEMY_1_85
+        )
+    )
 
     companion object {
         private const val KEY_SEED_VERSION = "preset_seed_version"
-        private const val CURRENT_SEED_VERSION = 3
+        private const val CURRENT_SEED_VERSION = 4
 
         fun toJson(p: CinemaLookParams): JSONObject = JSONObject().apply {
             put("schema", 2)
@@ -168,6 +199,7 @@ class TemplateStore(context: Context) {
             put("blueCurve", curveToJson(p.blueCurve))
             put("vibrance", p.vibrance.toDouble())
             put("saturation", p.saturation.toDouble())
+            put("colorDensity", p.colorDensity.toDouble())
             put("hslBands", JSONArray().apply {
                 p.hslBands.forEach { adj ->
                     put(JSONObject().apply {
@@ -198,6 +230,8 @@ class TemplateStore(context: Context) {
             put("highlightRolloff", p.highlightRolloff.toDouble())
             put("grain", p.grain.toDouble())
             put("grainSize", p.grainSize.toDouble())
+            put("grainSoftness", p.grainSoftness.toDouble())
+            put("grainColor", p.grainColor.toDouble())
             put("colorGrain", p.colorGrain.toDouble())
             put("lightLeak", p.lightLeak.toDouble())
             put("fade", p.fade.toDouble())
@@ -288,6 +322,7 @@ class TemplateStore(context: Context) {
                 blueCurve = curveFromJson(o.optJSONArray("blueCurve") ?: o.optJSONArray("curveBlue")),
                 vibrance = o.optDouble("vibrance", 0.0).toFloat(),
                 saturation = o.optDouble("saturation", 0.0).toFloat(),
+                colorDensity = o.optDouble("colorDensity", 0.0).toFloat().coerceIn(0f, 1f),
                 hslBands = hsl,
                 shadowHue = o.optDouble("shadowHue", 0.0).toFloat(),
                 shadowSat = o.optDouble("shadowSat", 0.0).toFloat(),
@@ -307,9 +342,11 @@ class TemplateStore(context: Context) {
                 calibBlueSat = o.optDouble("calibBlueSat", 0.0).toFloat(),
                 halation = o.optDouble("halation", 0.0).toFloat(),
                 bloom = o.optDouble("bloom", 0.0).toFloat(),
-                highlightRolloff = o.optDouble("highlightRolloff", 0.0).toFloat(),
+                highlightRolloff = o.optDouble("highlightRolloff", 0.0).toFloat().coerceIn(0f, 1f),
                 grain = o.optDouble("grain", 0.0).toFloat(),
                 grainSize = o.optDouble("grainSize", 0.5).toFloat(),
+                grainSoftness = o.optDouble("grainSoftness", 0.0).toFloat().coerceIn(0f, 1f),
+                grainColor = o.optDouble("grainColor", 0.0).toFloat().coerceIn(0f, 1f),
                 colorGrain = o.optDouble("colorGrain", 0.0).toFloat(),
                 lightLeak = o.optDouble("lightLeak", 0.0).toFloat(),
                 fade = o.optDouble("fade", 0.0).toFloat(),

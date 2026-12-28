@@ -1199,6 +1199,7 @@ class MainActivity : AppCompatActivity() {
                 addParamRow("Highlights", p.highlights, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(highlights = v) } }
                 addParamRow("Dehaze", p.dehaze, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(dehaze = v) } }
                 addParamRow("Clarity", p.clarity, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(clarity = v) } }
+                addParamRow("Highlight Roll-Off", p.highlightRolloff, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(highlightRolloff = v) } }
             }
             EditorTab.CURVE -> {
                 addSegmentedRow(
@@ -1222,6 +1223,7 @@ class MainActivity : AppCompatActivity() {
             EditorTab.COLOR -> {
                 addParamRow("Vibrance", p.vibrance, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(vibrance = v) } }
                 addParamRow("Saturation", p.saturation, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(saturation = v) } }
+                addParamRow("Color Density", p.colorDensity, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(colorDensity = v) } }
                 addSegmentedRow(HslBand.entries.map { it.label }, activeHslBand) { idx ->
                     activeHslBand = idx
                     renderTabContent()
@@ -1272,9 +1274,10 @@ class MainActivity : AppCompatActivity() {
             EditorTab.EFFECTS -> {
                 addParamRow("Halation", p.halation, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(halation = v) } }
                 addParamRow("Bloom", p.bloom, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(bloom = v) } }
-                addParamRow("Highlight Rolloff", p.highlightRolloff, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(highlightRolloff = v) } }
                 addParamRow("Grain", p.grain, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grain = v) } }
                 addParamRow("Grain Size", p.grainSize, 0f, 1f, 0.5f) { v -> updateActivePreset(false) { it.copy(grainSize = v) } }
+                addParamRow("Grain Softness", p.grainSoftness, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grainSoftness = v) } }
+                addParamRow("Grain Color", p.grainColor, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grainColor = v) } }
                 addParamRow("Color Grain", p.colorGrain, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(colorGrain = v) } }
                 addParamRow("Light Leak", p.lightLeak, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(lightLeak = v) } }
                 addParamRow("Fade", p.fade, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(fade = v) } }
@@ -1641,7 +1644,8 @@ class MainActivity : AppCompatActivity() {
                 EditorTab.LUT -> p.copy(intensity = 1f)
                 EditorTab.LIGHT -> p.copy(
                     exposureEv = 0f, warmth = 0f, tint = 0f, brightness = 0f, contrast = 0f,
-                    whites = 0f, blacks = 0f, shadows = 0f, highlights = 0f, dehaze = 0f, clarity = 0f
+                    whites = 0f, blacks = 0f, shadows = 0f, highlights = 0f, dehaze = 0f, clarity = 0f,
+                    highlightRolloff = 0f
                 )
                 EditorTab.CURVE -> p.copy(
                     lumaCurve = CinemaLookParams.DEFAULT_CURVE,
@@ -1649,15 +1653,16 @@ class MainActivity : AppCompatActivity() {
                     greenCurve = CinemaLookParams.DEFAULT_CURVE,
                     blueCurve = CinemaLookParams.DEFAULT_CURVE
                 )
-                EditorTab.COLOR -> p.copy(vibrance = 0f, saturation = 0f, hslBands = CinemaLookParams.DEFAULT_HSL_BANDS)
+                EditorTab.COLOR -> p.copy(vibrance = 0f, saturation = 0f, colorDensity = 0f, hslBands = CinemaLookParams.DEFAULT_HSL_BANDS)
                 EditorTab.GRADING -> p.copy(
                     shadowHue = 0f, shadowSat = 0f, midtoneHue = 0f, midtoneSat = 0f,
                     highlightHue = 0f, highlightSat = 0f, globalHue = 0f, globalSat = 0f,
                     splitBlending = 0.5f, splitBalance = 0f
                 )
                 EditorTab.EFFECTS -> p.copy(
-                    halation = 0f, bloom = 0f, highlightRolloff = 0f,
-                    grain = 0f, grainSize = 0.5f, colorGrain = 0f, lightLeak = 0f,
+                    halation = 0f, bloom = 0f,
+                    grain = 0f, grainSize = 0.5f, grainSoftness = 0f, grainColor = 0f,
+                    colorGrain = 0f, lightLeak = 0f,
                     fade = 0f, vignette = 0f
                 )
                 EditorTab.DETAIL -> p.copy(sharpen = 0f, clarity = 0f)

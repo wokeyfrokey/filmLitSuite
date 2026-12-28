@@ -150,8 +150,11 @@ class CinemaRenderer(
     private var uBloom = -1
     private var uLensSoftness = -1
     private var uHighlightRolloff = -1
+    private var uColorDensity = -1
     private var uGrain = -1
     private var uGrainSize = -1
+    private var uGrainSoftness = -1
+    private var uGrainColor = -1
     private var uColorGrain = -1
     private var uLightLeak = -1
     private var uFade = -1
@@ -532,8 +535,11 @@ class CinemaRenderer(
         uBloom = loc(compositeProgram, "uBloom")
         uLensSoftness = loc(compositeProgram, "uLensSoftness")
         uHighlightRolloff = loc(compositeProgram, "uHighlightRolloff")
+        uColorDensity = loc(compositeProgram, "uColorDensity")
         uGrain = loc(compositeProgram, "uGrain")
         uGrainSize = loc(compositeProgram, "uGrainSize")
+        uGrainSoftness = loc(compositeProgram, "uGrainSoftness")
+        uGrainColor = loc(compositeProgram, "uGrainColor")
         uColorGrain = loc(compositeProgram, "uColorGrain")
         uLightLeak = loc(compositeProgram, "uLightLeak")
         uFade = loc(compositeProgram, "uFade")
@@ -839,7 +845,13 @@ class CinemaRenderer(
         // every viewfinder shape and every export resolution.
         GLES30.glUniform1f(uFrameAspect, FRAME_ASPECT)
 
-        bindLookUniforms(params, timeSec, showZebra, beforeAfter, compareSplitX)
+        // Viewfinder-only overlays: unconditionally forced off on the encoder
+        // pass here (belt-and-braces, in addition to the caller's 0f/0f/-1f) so
+        // no zebra, before/after or split wipe can ever be burned into an .mp4.
+        val effZebra = if (isEncoderPass) 0f else showZebra
+        val effBeforeAfter = if (isEncoderPass) 0f else beforeAfter
+        val effCompareSplitX = if (isEncoderPass) -1f else compareSplitX
+        bindLookUniforms(params, timeSec, effZebra, effBeforeAfter, effCompareSplitX)
 
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
@@ -908,9 +920,12 @@ class CinemaRenderer(
         GLES30.glUniform1f(uHalation, params.halation)
         GLES30.glUniform1f(uBloom, params.bloom)
         GLES30.glUniform1f(uLensSoftness, params.lensSoftness.coerceIn(0f, 1f))
-        GLES30.glUniform1f(uHighlightRolloff, params.highlightRolloff)
+        GLES30.glUniform1f(uHighlightRolloff, params.highlightRolloff.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uColorDensity, params.colorDensity.coerceIn(0f, 1f))
         GLES30.glUniform1f(uGrain, params.grain)
         GLES30.glUniform1f(uGrainSize, params.grainSize)
+        GLES30.glUniform1f(uGrainSoftness, params.grainSoftness.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uGrainColor, params.grainColor.coerceIn(0f, 1f))
         GLES30.glUniform1f(uColorGrain, params.colorGrain)
         GLES30.glUniform1f(uLightLeak, params.lightLeak)
         GLES30.glUniform1f(uFade, params.fade)
@@ -1485,8 +1500,11 @@ uniform float uHalation;
 uniform float uBloom;
 uniform float uLensSoftness;
 uniform float uHighlightRolloff;
+uniform float uColorDensity;
 uniform float uGrain;
 uniform float uGrainSize;
+uniform float uGrainSoftness;
+uniform float uGrainColor;
 uniform float uColorGrain;
 uniform float uLightLeak;
 uniform float uFade;
@@ -1565,8 +1583,7 @@ vec2 applySuper8ReelMotion(vec2 uv, out float frameLineMask) {
     float c = cos(angle);
     float s = sin(angle);
     vec2 centered = uv - 0.5;
-    float jitterOverscan = 1.0 + uFrameOffsetJitter * 0.018;
-    centered = (mat2(c, -s, s, c) * centered) / jitterOverscan;
+    centered = mat2(c, -s, s, c) * centered;
 
     vec2 outUv = centered + 0.5 + vec2(jx, jy);
 
@@ -1637,6 +1654,35 @@ vec2 rotateEncoderUv(vec2 uv, int rot) {
     if (rot == 2) return vec2(1.0 - uv.x, 1.0 - uv.y);
     if (rot == 3) return vec2(uv.y, 1.0 - uv.x);
     return uv;
+}
+
+// Film-print dye-cloud noise helpers (Stage 7 grain softness / 3-layer CMY grain)
+float printHash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float printValueNoise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = printHash21(i);
+    float b = printHash21(i + vec2(1.0, 0.0));
+    float c = printHash21(i + vec2(0.0, 1.0));
+    float d = printHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float printDyeCloudSample(vec2 gUv, float seed, float softness) {
+    vec2 p = gUv + vec2(seed * 17.3, seed * 31.7);
+    float hard = printHash21(floor(p)) - 0.5;
+    if (softness <= 0.001) return hard;
+    // *1.55 RMS compensation: two-octave Hermite value noise has ~0.56x the
+    // standard deviation of flat hash noise, so matching sigma keeps perceived
+    // grain strength constant across the whole Grain Softness slider.
+    float soft = ((0.68 * printValueNoise2D(p) + 0.32 * printValueNoise2D(p * 0.52 + 13.7)) - 0.5) * 1.55;
+    return mix(hard, soft, softness);
 }
 
 void main() {
@@ -1755,7 +1801,39 @@ void main() {
     col -= uBlacks * smoothstep(0.35, 0.0, luma) * 0.25;
     col = (col - 0.35 * (1.0 - luma)) * (1.0 + uDehaze * 0.30) + 0.35 * (1.0 - luma);
 
-    col = clamp(col, 0.0, 1.0);
+    // Stage 2 upper clamp: at highlightRolloff == 0 this is the exact original
+    // [0, 1] clamp (phosLit parity). With the print shoulder active, keep
+    // headroom above 1.0 (up to 4.0) so EV/contrast/whites-boosted highlights
+    // are smoothly absorbed by Stage 2B's tanh instead of being hard-clipped
+    // to 1.0 here first. Stage 2B always returns values < 1.0 (tanh < 1), and
+    // for tiny rolloff the downstream curve clamps identically, so nothing
+    // past Stage 2B ever sees an out-of-range value.
+    col = (uHighlightRolloff > 0.001) ? clamp(col, 0.0, 4.0) : clamp(col, 0.0, 1.0);
+
+    // 2B. Stage 2B — Photochemical Highlight Shoulder (print film roll-off BEFORE
+    // the tone curve so LUT/grade work on print-compressed highlights).
+    // C^1-continuous, peak-aware tanh shoulder: peak white lands at a creamy
+    // ~0.90-0.94 print white instead of muddy grey, >1.0 highlights (EV/contrast)
+    // are absorbed smoothly without clipping, and saturated neon cores (high
+    // max-channel, low Rec.709 luma) are pulled toward warm cream, not darkened.
+    if (uHighlightRolloff > 0.001) {
+        vec3 hrIn = max(col, 0.0);
+        float hrLuma = dot(hrIn, vec3(0.2126, 0.7152, 0.0722));
+        float hrPeak = max(hrLuma, max(hrIn.r, max(hrIn.g, hrIn.b)));
+        float knee = mix(0.86, 0.58, uHighlightRolloff);
+        if (hrPeak > knee) {
+            float headroom = max(1.0 - knee, 1e-4);
+            float u = (hrPeak - knee) / headroom;
+            float rollBlend = smoothstep(0.0, 0.20, uHighlightRolloff);
+            float newPeak = mix(hrPeak, knee + headroom * tanh(u), rollBlend);
+            vec3 compressed = hrIn * (newPeak / max(hrPeak, 1e-4));
+            float compLuma = dot(compressed, vec3(0.2126, 0.7152, 0.0722));
+            float pathLuma = mix(compLuma, newPeak, 0.65);
+            float desatAmt = smoothstep(knee, 1.05, hrPeak) * uHighlightRolloff * 0.38;
+            vec3 warmBase = vec3(pathLuma) * vec3(1.0, 0.985, 0.955);
+            col = mix(compressed, warmBase, clamp(desatAmt, 0.0, 0.60));
+        }
+    }
 
     // 3. 256x1 RGBA Tone Curve (phosLit order: per-channel splines first, then
     // the LUMA channel as a hue-preserving gain; ramp packing r=luma, g=red,
@@ -1839,18 +1917,40 @@ void main() {
         col = mix(vec3(satLuma), col, clamp(1.0 + uSaturation, 0.0, 2.5));
     }
 
-    // 8-Band HSL Mixer (phosLit stage 4b: uniform 45°-spaced centers, full
-    // weight inside 15°, feathered to 0 at 37.5° so neighbouring bands
-    // cross-fade with no hard seams; hue ±30°, saturation x<=2.5, value ±30%)
+    // 6B. Stage 6B — Subtractive CMY Print Density (dye absorption grows with
+    // saturation; yellow-protected, shadow-guarded by MAX CHANNEL so deep blues
+    // keep full pigment weight; early-out at 0 for parity)
+    if (uColorDensity > 0.001) {
+        vec3 cdIn = max(col, 0.0);
+        float maxC = max(max(cdIn.r, cdIn.g), cdIn.b);
+        float minC = min(min(cdIn.r, cdIn.g), cdIn.b);
+        float sat = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
+        float shadowGuard = smoothstep(0.02, 0.18, maxC);
+        float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
+        float dyeWeight = mix(1.0, 0.45, yellowProt);
+        float tau = uColorDensity * 0.85 * pow(max(sat, 0.0), 1.25) * dyeWeight * shadowGuard;
+        float transmittance = exp(-tau);
+        vec3 lin = pow(cdIn, vec3(2.2)) * transmittance;
+        col = pow(max(lin, 0.0), vec3(1.0 / 2.2));
+        float newLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = clamp(mix(vec3(newLuma), col, 1.0 + uColorDensity * 0.14 * shadowGuard), 0.0, 1.0);
+    }
+
+    // 8-Band HSL Mixer (exact HslBand enum centers 0/30/60/120/180/240/275/315,
+    // neighbor-gap half-widths; linear triangular weights partition unity around
+    // the full 360° hue circle so bands cross-fade seamlessly and red wraps at
+    // 0°/360°; hue ±30°, saturation x<=2.5, value ±30%)
+    const float HSL_CENTERS[8]   = float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 275.0, 315.0);
+    const float HSL_PREV_GAPS[8] = float[8](45.0, 30.0, 30.0, 60.0, 60.0, 60.0, 35.0, 40.0);
+    const float HSL_NEXT_GAPS[8] = float[8](30.0, 30.0, 60.0, 60.0, 60.0, 35.0, 40.0, 45.0);
     float hslMx = max(col.r, max(col.g, col.b));
     float hslMn = min(col.r, min(col.g, col.b));
     float hslHue = rgbToHsv(clamp(col, 0.0, 1.0)).x * 360.0;
     float hueShift = 0.0; float satMul = 1.0; float valAdd = 0.0;
     for (int i = 0; i < 8; i++) {
-        float center = float(i) * 45.0;
-        float dist = abs(hslHue - center);
-        dist = min(dist, 360.0 - dist);
-        float w = 1.0 - smoothstep(15.0, 37.5, dist);
+        float dHue = mod(hslHue - HSL_CENTERS[i] + 540.0, 360.0) - 180.0;
+        float halfW = (dHue >= 0.0) ? HSL_NEXT_GAPS[i] : HSL_PREV_GAPS[i];
+        float w = clamp(1.0 - abs(dHue) / max(halfW, 1.0), 0.0, 1.0);
         hueShift += uHslHue[i] * 30.0 * w;
         satMul += uHslSat[i] * w;
         valAdd += uHslLum[i] * 0.30 * w;
@@ -1867,12 +1967,14 @@ void main() {
     col.g += col.r * uCalib[0] * 0.15;
     col.r += col.b * uCalib[2] * 0.12;
     col.b += col.g * uCalib[4] * 0.12;
-    if (abs(uCalib[1]) > 0.001 || abs(uCalib[3]) > 0.001 || abs(uCalib[5]) > 0.001) {
-        float calLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
-        col.r = calLuma + (col.r - calLuma) * clamp(1.0 + uCalib[1], 0.0, 2.0);
-        col.g = calLuma + (col.g - calLuma) * clamp(1.0 + uCalib[3], 0.0, 2.0);
-        col.b = calLuma + (col.b - calLuma) * clamp(1.0 + uCalib[5], 0.0, 2.0);
-        col = clamp(col, 0.0, 1.0);
+    float calibSatTotal = abs(uCalib[1]) + abs(uCalib[3]) + abs(uCalib[5]);
+    if (calibSatTotal > 0.001) {
+        vec3 cPos = max(col, 0.0);
+        float cSum = cPos.r + cPos.g + cPos.b + 1e-4;
+        vec3 pWeight = cPos / cSum;
+        float calibSatDelta = pWeight.r * uCalib[1] + pWeight.g * uCalib[3] + pWeight.b * uCalib[5];
+        float calibLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = clamp(mix(vec3(calibLuma), col, clamp(1.0 + calibSatDelta * 0.75, 0.0, 2.0)), 0.0, 1.0);
     }
 
     // Split Toning / Color Grading (Shadows, Midtones, Highlights, Global)
@@ -1894,10 +1996,24 @@ void main() {
         // cell count across viewfinder, 1080p and 4K), midtone bell weight
         // 0.25 + 3*l*(1-l), amplitude 0.42, per-frame seed fract(uTime)*257.
         vec2 gUv = floor(surfUv * (900.0 / gScale));
-        float gMono = hash12(gUv + fract(uTime) * 257.0) - 0.5;
-        float grainLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
-        float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
-        col += vec3(gMono * uGrain * grainWeight * 0.42);
+        float gSeed = mod(fract(uTime) * 257.0, 4096.0);
+        if (uGrainSoftness <= 0.001 && uGrainColor <= 0.001) {
+            // Exact monochrome phosLit grain path when new grain params are 0
+            float gMono = hash12(gUv + gSeed) - 0.5;
+            float grainLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+            float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
+            col += vec3(gMono * uGrain * grainWeight * 0.42);
+        } else {
+            // Film-print dye-cloud grain: two-octave organic softness + 3-layer CMY
+            float nR = printDyeCloudSample(gUv, gSeed + 1.1, uGrainSoftness);
+            float nG = printDyeCloudSample(gUv + vec2(0.37, 0.19), gSeed + 2.3, uGrainSoftness);
+            float nB = printDyeCloudSample(gUv + vec2(-0.23, 0.41), gSeed + 3.7, uGrainSoftness);
+            float nL = (nR + nG + nB) * 0.33333;
+            vec3 dyeNoise = mix(vec3(nL), vec3(nR, nG, nB), uGrainColor * 0.65);
+            float gLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+            float dLogE = mix(0.25 + 3.0 * gLuma * (1.0 - gLuma), 4.0 * gLuma * (1.0 - gLuma), uGrainSoftness);
+            col = clamp(col + dyeNoise * (uGrain * 0.22) * dLogE, 0.0, 1.0);
+        }
     }
     // phosLit stage 5b: RGB dye-cloud grain (per-channel silver-halide speckle,
     // blue layer coarsest / green finest), clustered in midtones + shadows like
