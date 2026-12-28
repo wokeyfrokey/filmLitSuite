@@ -1918,22 +1918,32 @@ void main() {
     }
 
     // 6B. Stage 6B — Subtractive CMY Print Density (dye absorption grows with
-    // saturation; yellow-protected, shadow-guarded by MAX CHANNEL so deep blues
-    // keep full pigment weight; early-out at 0 for parity)
+    // saturation; concave sat^0.75 engages real-world 0.15..0.55 saturations;
+    // display-space Beer-Lambert exp(-tau/2.2) calibrates visible print bite;
+    // subtractive dye purity deepens weaker channels faster than the dominant
+    // one; yellow-protected, shadow-guarded by MAX CHANNEL so deep blues stay
+    // active; neutrals and uColorDensity <= 0.001 are exact identity)
     if (uColorDensity > 0.001) {
         vec3 cdIn = max(col, 0.0);
         float maxC = max(max(cdIn.r, cdIn.g), cdIn.b);
         float minC = min(min(cdIn.r, cdIn.g), cdIn.b);
         float sat = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
-        float shadowGuard = smoothstep(0.02, 0.18, maxC);
-        float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
-        float dyeWeight = mix(1.0, 0.45, yellowProt);
-        float tau = uColorDensity * 0.85 * pow(max(sat, 0.0), 1.25) * dyeWeight * shadowGuard;
-        float transmittance = exp(-tau);
-        vec3 lin = pow(cdIn, vec3(2.2)) * transmittance;
-        col = pow(max(lin, 0.0), vec3(1.0 / 2.2));
-        float newLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = clamp(mix(vec3(newLuma), col, 1.0 + uColorDensity * 0.14 * shadowGuard), 0.0, 1.0);
+        if (maxC > 1e-4 && sat > 1e-4) {
+            // Protect near-black noise while keeping saturated deep blues active
+            float shadowGuard = smoothstep(0.02, 0.14, maxC);
+            // Concave response engages real-world saturations (0.15..0.55)
+            float satCurve = pow(clamp(sat, 0.0, 1.0), 0.75);
+            // Yellow dye absorbs perceptually dim blue light -> softer pull on pure yellow
+            float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
+            float dyeWeight = mix(1.0, 0.55, yellowProt);
+            // Beer-Lambert optical depth mapped directly to display space: exp(-tau / 2.2)
+            float tau = uColorDensity * 2.15 * satCurve * dyeWeight * shadowGuard;
+            float displayTrans = exp(-tau / 2.2);
+            // Subtractive dye purity: weaker channels deepen faster than dominant channel
+            vec3 normChroma = clamp(cdIn / max(maxC, 1e-4), 0.0, 1.0);
+            float dyeGamma = 1.0 + uColorDensity * 0.45 * satCurve * shadowGuard;
+            col = clamp(pow(normChroma, vec3(dyeGamma)) * (maxC * displayTrans), 0.0, 1.0);
+        }
     }
 
     // 8-Band HSL Mixer (exact HslBand enum centers 0/30/60/120/180/240/275/315,
