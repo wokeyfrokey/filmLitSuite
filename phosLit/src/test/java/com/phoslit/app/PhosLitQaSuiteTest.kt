@@ -34,6 +34,19 @@ class PhosLitQaSuiteTest {
     private fun src(path: String): String =
         File(path.removePrefix("app/")).readText().replace("\r\n", "\n")
 
+    private fun findReelSrcDir(): File? {
+        val cwd = File(System.getProperty("user.dir") ?: ".")
+        val dir = listOf(
+            File(cwd, "reelLit/src"),
+            File(cwd.parentFile, "reelLit/src"),
+            File(cwd.parentFile?.parentFile, "reelLit/app/src")
+        ).firstOrNull { it.isDirectory }
+        if (cwd.name == "phosLit") {
+            assertTrue("reelLit module directory must exist in monorepo", dir != null)
+        }
+        return dir
+    }
+
     // ============================================== 1. negative & corrupt input
 
     @Test
@@ -499,8 +512,7 @@ class PhosLitQaSuiteTest {
         val theme = src("app/src/main/res/values/themes.xml")
         val scrubber = src("app/src/main/java/com/phoslit/app/ui/views/ExposureScrubberView.kt")
         val camera = src("app/src/main/java/com/phoslit/app/camera/CameraController.kt")
-        val reelMain = File("../reelLit/src/main/java/com/reellits/app/MainActivity.kt")
-            .readText().replace("\r\n", "\n")
+        val reelSrcDir = findReelSrcDir()
 
         // 4-pill exposure strip + log2 scrubber in phosLit.
         for (id in listOf("exposureScrubber", "pillAuto", "pillEv", "pillIso", "pillSs")) {
@@ -529,33 +541,40 @@ class PhosLitQaSuiteTest {
             main.contains("WindowInsetsCompat.Type.displayCutout()"))
 
         // reelLit NaN guard and edge-to-edge parity.
-        assertTrue("reelLit must guard numeric pill parsing with isFinite()",
-            reelMain.contains("parsed.isFinite()"))
-        assertTrue("reelLit must call enableEdgeToEdge()",
-            reelMain.contains("enableEdgeToEdge()"))
+        if (reelSrcDir != null) {
+            val reelMain = File(reelSrcDir, "main/java/com/reellits/app/MainActivity.kt")
+                .readText().replace("\r\n", "\n")
+            assertTrue("reelLit must guard numeric pill parsing with isFinite()",
+                reelMain.contains("parsed.isFinite()"))
+            assertTrue("reelLit must call enableEdgeToEdge()",
+                reelMain.contains("enableEdgeToEdge()"))
+        }
     }
 
     @Test
     fun filmPrintParityAndCrossAppPresetInterop() {
         val renderer = src("app/src/main/java/com/phoslit/app/gl/LutRenderer.kt")
-        val reelRenderer = File("../reelLit/src/main/java/com/reellits/app/gl/CinemaRenderer.kt")
-            .readText().replace("\r\n", "\n")
+        val reelSrcDir = findReelSrcDir()
 
         // 1) Shared HSL band centers, Stage 2B tanh, Stage 6B highlight guard, TPDF dither.
         val centers = "float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 275.0, 315.0)"
         assertTrue("phosLit HSL centers must match reelLit", renderer.contains(centers))
-        assertTrue("reelLit HSL centers must stay locked", reelRenderer.contains(centers))
         assertTrue("phosLit Stage 2B tanh shoulder", renderer.contains("knee + headroom * tanh(u)"))
-        assertTrue("reelLit Stage 2B tanh shoulder", reelRenderer.contains("knee + headroom * tanh(u)"))
         val hiGuard = "1.0 - smoothstep(0.72, 0.96, maxC)"
         assertTrue("phosLit colorDensity highlight guard", renderer.contains(hiGuard))
-        assertTrue("reelLit colorDensity highlight guard", reelRenderer.contains(hiGuard))
         assertTrue("phosLit 1-LSB TPDF dither", renderer.contains("printHash21"))
-        assertTrue("reelLit 1-LSB TPDF dither", reelRenderer.contains("printHash21"))
-        assertTrue("reelLit uCalib sat uniforms wired",
-            reelRenderer.contains("uCalib[1]") &&
-                reelRenderer.contains("uCalib[3]") &&
-                reelRenderer.contains("uCalib[5]"))
+        if (reelSrcDir != null) {
+            val reelRenderer = File(reelSrcDir, "main/java/com/reellits/app/gl/CinemaRenderer.kt")
+                .readText().replace("\r\n", "\n")
+            assertTrue("reelLit HSL centers must stay locked", reelRenderer.contains(centers))
+            assertTrue("reelLit Stage 2B tanh shoulder", reelRenderer.contains("knee + headroom * tanh(u)"))
+            assertTrue("reelLit colorDensity highlight guard", reelRenderer.contains(hiGuard))
+            assertTrue("reelLit 1-LSB TPDF dither", reelRenderer.contains("printHash21"))
+            assertTrue("reelLit uCalib sat uniforms wired",
+                reelRenderer.contains("uCalib[1]") &&
+                    reelRenderer.contains("uCalib[3]") &&
+                    reelRenderer.contains("uCalib[5]"))
+        }
 
         // 2) HK 1986 Print present in phosLit built-in catalog.
         assertTrue("HK 1986 Print must be seeded in phosLit",
@@ -679,16 +698,7 @@ class PhosLitQaSuiteTest {
         val phosReticle = src("app/src/main/java/com/phoslit/app/ui/views/FocusReticleView.kt")
         val phosCamera = src("app/src/main/java/com/phoslit/app/camera/CameraController.kt")
         val phosBaker = src("app/src/main/java/com/phoslit/app/gl/OffscreenFilmBaker.kt")
-
-        val cwd = java.io.File(System.getProperty("user.dir") ?: ".")
-        val reelSrcDir = listOf(
-            java.io.File(cwd, "reelLit/src"),
-            java.io.File(cwd.parentFile, "reelLit/src"),
-            java.io.File(cwd.parentFile?.parentFile, "reelLit/app/src")
-        ).firstOrNull { it.isDirectory }
-        if (cwd.name == "phosLit") {
-            assertTrue("reelLit module directory must exist in monorepo", reelSrcDir != null)
-        }
+        val reelSrcDir = findReelSrcDir()
 
         val reticleTargets = mutableListOf("phosLit" to phosReticle)
         val cameraTargets = mutableListOf("phosLit" to phosCamera)
