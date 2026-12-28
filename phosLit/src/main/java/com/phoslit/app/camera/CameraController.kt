@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
+import android.util.Range
 import android.util.Size
 import android.view.Surface
 import com.phoslit.app.core.AspectRatio
@@ -40,6 +41,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class RawLensInfo(
@@ -81,7 +83,9 @@ class CameraController(
      * reason (e.g. why an offscreen film bake aborted) so the UI is never silent.
      */
     private val onCaptureSaved: ((fileName: String, success: Boolean, detail: String?) -> Unit)? = null,
-    private val onTelemetryUpdated: ((iso: Int?, exposureTimeNs: Long?) -> Unit)? = null
+    private val onTelemetryUpdated: ((iso: Int?, exposureTimeNs: Long?) -> Unit)? = null,
+    private val onCameraCharacteristicsReady: (() -> Unit)? = null,
+    private val onAfStateChanged: ((isFocused: Boolean, isScanning: Boolean) -> Unit)? = null
 ) {
 
     private data class PendingResult(
@@ -118,6 +122,14 @@ class CameraController(
     // Still-capture bookkeeping for the dual RAW + JPEG stream.
     private val pendingStills = LinkedHashMap<Long, PendingStill>()
     private val stashedJpegs = LinkedHashMap<Long, ByteArray>()
+
+    @Volatile
+    private var aeAfLocked: Boolean = false
+    private var lastAfFocused: Boolean? = null
+    private var lastAfScanning: Boolean? = null
+    private var afTriggerMinFrame: Long = 0L
+
+    fun isAeAfLocked(): Boolean = aeAfLocked
 
     @Volatile
     private var cameraDevice: CameraDevice? = null
@@ -185,6 +197,29 @@ class CameraController(
 
     @Volatile
     private var lastAutoShutterNs: Long? = null
+
+    @Volatile
+    private var lastReportedIso: Int = 100
+
+    @Volatile
+    private var lastReportedShutterNs: Long = 16_666_666L
+
+    @Volatile
+    private var semiAutoIso: Int = 100
+
+    @Volatile
+    private var semiAutoShutterNs: Long = 16_666_666L
+
+    @Volatile
+    private var lastSceneLuma: Float = -1f
+
+    @Volatile
+    private var sceneLumaSeq: Long = 0L
+
+    private var lastConsumedSceneLumaSeq: Long = 0L
+
+    @Volatile
+    private var aeFrameCounter: Int = 0
 
     // ---- Tap-to-focus state (viewfinder-only; stills never inherit the region) ----
     private var focusAfRegion: MeteringRectangle? = null
@@ -521,6 +556,7 @@ class CameraController(
             manualShutterNs = null
             lastAutoIso = null
             lastAutoShutterNs = null
+            onCameraCharacteristicsReady?.invoke()
 
             try {
                 cameraManager.openCamera(
@@ -670,15 +706,44 @@ class CameraController(
                     ) {
                         // Always track the sensor's auto-exposure solution so manual mode can
                         // lock onto live values even between throttled UI telemetry updates.
-                        result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { lastAutoIso = it }
-                        result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { lastAutoShutterNs = it }
+                        val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+                        val exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                        if (iso != null) lastReportedIso = iso
+                        if (exposureNs != null) lastReportedShutterNs = exposureNs
+                        val hasManualIso = manualIso != null
+                        val hasManualSs = manualShutterNs != null
+                        if (!hasManualIso && !hasManualSs) {
+                            if (iso != null) {
+                                lastAutoIso = iso
+                                semiAutoIso = iso
+                            }
+                            if (exposureNs != null) {
+                                lastAutoShutterNs = exposureNs
+                                semiAutoShutterNs = exposureNs
+                            }
+                        } else if (focusAeRegion == null && !aeAfLocked && (hasManualIso xor hasManualSs)) {
+                            runSemiAutoAeStep(chars)
+                        }
+
+                        val afState = result.get(CaptureResult.CONTROL_AF_STATE)
+                        if (afState != null && result.frameNumber >= afTriggerMinFrame) {
+                            val isScanning =
+                                afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN ||
+                                    afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN
+                            val isFocused =
+                                afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
+                                    afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
+                            if (isFocused != lastAfFocused || isScanning != lastAfScanning) {
+                                lastAfFocused = isFocused
+                                lastAfScanning = isScanning
+                                onAfStateChanged?.invoke(isFocused, isScanning)
+                            }
+                        }
 
                         val callback = onTelemetryUpdated ?: return
                         val now = SystemClock.uptimeMillis()
                         if (now - lastTelemetryUpdateMs >= TELEMETRY_INTERVAL_MS) {
                             lastTelemetryUpdateMs = now
-                            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
-                            val exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
                             callback.invoke(iso, exposureNs)
                         }
                     }
@@ -704,14 +769,94 @@ class CameraController(
      * baked .jpg or .dng output. Safe no-ops on fixed-focus lenses, region-
      * incapable HALs, or before the camera is open. Must run on the bg handler.
      */
+    private fun computeFocusRect(
+        chars: CameraCharacteristics,
+        normalizedX: Float,
+        normalizedY: Float
+    ): Rect? {
+        val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            ?: return null
+        val zoom = currentZoomRatio.coerceAtLeast(1f)
+        val du = 0.5f + (normalizedX.coerceIn(0f, 1f) - 0.5f) / zoom
+        val dv = 0.5f + (normalizedY.coerceIn(0f, 1f) - 0.5f) / zoom
+        val w = array.width()
+        val h = array.height()
+        if (w <= 0 || h <= 0) return null
+        val (sx, sy) = when (chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) {
+            90 -> (w * dv).toInt() to (h * (1f - du)).toInt()
+            180 -> (w * (1f - du)).toInt() to (h * (1f - dv)).toInt()
+            270 -> (w * (1f - dv)).toInt() to (h * du).toInt()
+            else -> (w * du).toInt() to (h * dv).toInt()
+        }
+        val halfW = (w / 14).coerceIn(FOCUS_REGION_MIN_HALF_PX, FOCUS_REGION_MAX_HALF_PX)
+        val halfH = (h / 14).coerceIn(FOCUS_REGION_MIN_HALF_PX, FOCUS_REGION_MAX_HALF_PX)
+        val left = (sx - halfW).coerceIn(0, (w - 1).coerceAtLeast(0))
+        val top = (sy - halfH).coerceIn(0, (h - 1).coerceAtLeast(0))
+        val right = (sx + halfW).coerceIn((left + 1).coerceAtMost(w), w)
+        val bottom = (sy + halfH).coerceIn((top + 1).coerceAtMost(h), h)
+        val rect = Rect(left, top, right, bottom)
+        return if (rect.width() > 0 && rect.height() > 0) rect else null
+    }
+
+    private fun fireSingleAfTrigger(
+        camera: CameraDevice,
+        session: CameraCaptureSession,
+        surface: Surface,
+        chars: CameraCharacteristics
+    ) {
+        afTriggerMinFrame = Long.MAX_VALUE
+        lastAfFocused = null
+        lastAfScanning = null
+        runCatching {
+            val triggerBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                addTarget(surface)
+                val afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                if (afModes != null && afModes.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
+                    set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                }
+                set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+                set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
+                applyZoomControl(this, chars)
+                applyExposureControls(this, chars)
+                applyFocusControls(this, triggerNow = true)
+            }
+            session.capture(
+                triggerBuilder.build(),
+                object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureStarted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        timestamp: Long,
+                        frameNumber: Long
+                    ) {
+                        afTriggerMinFrame = frameNumber
+                        lastAfFocused = null
+                        lastAfScanning = null
+                    }
+
+                    override fun onCaptureFailed(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        failure: CaptureFailure
+                    ) {
+                        afTriggerMinFrame = 0L
+                    }
+                },
+                bgHandler
+            )
+        }.onFailure {
+            afTriggerMinFrame = 0L
+            Log.w(TAG, "Single AF trigger capture failed", it)
+        }
+    }
+
     fun focusAt(normalizedX: Float, normalizedY: Float) {
         bgHandler.post {
+            aeAfLocked = false
             val camera = cameraDevice ?: return@post
             val session = captureSession ?: return@post
             val surface = previewSurface ?: return@post
             val chars = activeCharacteristics ?: return@post
-            val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-                ?: return@post
             val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
             val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
             // 0 diopters minimum = fixed-focus lens: AF regions are pointless.
@@ -719,51 +864,67 @@ class CameraController(
                 (chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) == 0f
             if ((maxAf <= 0 || fixedFocus) && maxAe <= 0) return@post
 
-            // Undo the CONTROL_ZOOM_RATIO crop so taps hit what is on screen.
-            val zoom = currentZoomRatio.coerceAtLeast(1f)
-            val du = 0.5f + (normalizedX.coerceIn(0f, 1f) - 0.5f) / zoom
-            val dv = 0.5f + (normalizedY.coerceIn(0f, 1f) - 0.5f) / zoom
-            // Map portrait-viewfinder uv into the sensor's native landscape array,
-            // rotating by SENSOR_ORIENTATION (90 = viewfinder-right is sensor-down).
-            val w = array.width()
-            val h = array.height()
-            val (sx, sy) = when (chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) {
-                90 -> (w * dv).toInt() to (h * (1f - du)).toInt()
-                180 -> (w * (1f - du)).toInt() to (h * (1f - dv)).toInt()
-                270 -> (w * (1f - dv)).toInt() to (h * du).toInt()
-                else -> (w * du).toInt() to (h * dv).toInt()
-            }
-            val halfW = (w / 14).coerceIn(FOCUS_REGION_MIN_HALF_PX, FOCUS_REGION_MAX_HALF_PX)
-            val halfH = (h / 14).coerceIn(FOCUS_REGION_MIN_HALF_PX, FOCUS_REGION_MAX_HALF_PX)
-            val rect = Rect(
-                (sx - halfW).coerceAtLeast(0),
-                (sy - halfH).coerceAtLeast(0),
-                (sx + halfW).coerceAtLeast(0),
-                (sy + halfH).coerceAtLeast(0)
-            )
-            if (rect.width() <= 0 || rect.height() <= 0) return@post
+            val rect = computeFocusRect(chars, normalizedX, normalizedY) ?: return@post
 
             focusAfRegion = if (maxAf > 0 && !fixedFocus) MeteringRectangle(rect, 1000) else null
-            // Manual exposure locks AE OFF; metering regions must not clobber that.
-            val manualExposure = manualIso != null && manualShutterNs != null
+            // Manual/semi-auto exposure locks AE OFF; metering regions must not clobber that.
+            val manualExposure = manualIso != null || manualShutterNs != null
             focusAeRegion = if (maxAe > 0 && !manualExposure) MeteringRectangle(rect, 1000) else null
             if (focusAfRegion == null && focusAeRegion == null) return@post
 
-            startPreview(camera, session, surface, chars, focusTriggerNow = true)
+            fireSingleAfTrigger(camera, session, surface, chars)
+            startPreview(camera, session, surface, chars, focusTriggerNow = false)
+            if (focusAfRegion == null) {
+                onAfStateChanged?.invoke(true, false)
+            }
             clearFocusTimers()
-            // Hold the START trigger briefly so HALs that snapshot per repeating
-            // request actually consume it, then re-issue with both triggers IDLE:
-            // focus/exposure stay locked on the subject until the resume timer.
-            focusIdleRunnable = Runnable {
-                focusIdleRunnable = null
-                if (focusAfRegion == null && focusAeRegion == null) return@Runnable
-                restartPreviewWithoutTrigger()
-            }?.also { bgHandler.postDelayed(it, FOCUS_TRIGGER_HOLD_MS) }
             focusResumeRunnable = Runnable {
                 focusResumeRunnable = null
+                if (aeAfLocked) return@Runnable
                 clearFocusRegion()
                 restartPreviewWithoutTrigger()
             }.also { bgHandler.postDelayed(it, FOCUS_RESUME_CONTINUOUS_MS) }
+        }
+    }
+
+    fun setAeAfLocked(locked: Boolean, normalizedX: Float = 0.5f, normalizedY: Float = 0.5f) {
+        bgHandler.post {
+            val camera = cameraDevice ?: return@post
+            val session = captureSession ?: return@post
+            val surface = previewSurface ?: return@post
+            val chars = activeCharacteristics ?: return@post
+            if (!locked) {
+                aeAfLocked = false
+                clearFocusRegion()
+                runCatching {
+                    val cancelBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                        addTarget(surface)
+                        applyZoomControl(this, chars)
+                        applyExposureControls(this, chars)
+                        set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL)
+                        set(CaptureRequest.CONTROL_AE_LOCK, false)
+                    }
+                    session.capture(cancelBuilder.build(), null, bgHandler)
+                }
+                restartPreviewWithoutTrigger()
+                return@post
+            }
+
+            aeAfLocked = true
+            clearFocusTimers()
+            val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+            val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+            val fixedFocus =
+                (chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) == 0f
+            val rect = computeFocusRect(chars, normalizedX, normalizedY) ?: return@post
+            focusAfRegion = if (maxAf > 0 && !fixedFocus) MeteringRectangle(rect, 1000) else null
+            val manualExposure = manualIso != null || manualShutterNs != null
+            focusAeRegion = if (maxAe > 0 && !manualExposure) MeteringRectangle(rect, 1000) else null
+            fireSingleAfTrigger(camera, session, surface, chars)
+            startPreview(camera, session, surface, chars, focusTriggerNow = false)
+            if (focusAfRegion == null) {
+                onAfStateChanged?.invoke(true, false)
+            }
         }
     }
 
@@ -793,6 +954,7 @@ class CameraController(
         if (ae != null) {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
             builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(ae))
+            builder.set(CaptureRequest.CONTROL_AE_LOCK, aeAfLocked)
             builder.set(
                 CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,
                 if (triggerNow) CameraMetadata.CONTROL_AE_PRECAPTURE_TRIGGER_START
@@ -804,6 +966,10 @@ class CameraController(
     private fun clearFocusRegion() {
         focusAfRegion = null
         focusAeRegion = null
+        aeAfLocked = false
+        lastAfFocused = null
+        lastAfScanning = null
+        afTriggerMinFrame = 0L
         clearFocusTimers()
     }
 
@@ -816,18 +982,19 @@ class CameraController(
 
     // ================= Hardware exposure API =================
 
-    /** Applies the current EV compensation / manual ISO-shutter state to a capture request builder. */
+    /** Applies the current EV compensation / 4-mode ISO-shutter state to a capture request builder. */
     private fun applyExposureControls(builder: CaptureRequest.Builder, chars: CameraCharacteristics) {
         val iso = manualIso
         val shutter = manualShutterNs
-        if (iso != null && shutter != null) {
+        if (iso != null || shutter != null) {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
             val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val targetIso = iso ?: semiAutoIso
             builder.set(
                 CaptureRequest.SENSOR_SENSITIVITY,
-                if (isoRange != null) iso.coerceIn(isoRange.lower, isoRange.upper) else iso
+                if (isoRange != null) targetIso.coerceIn(isoRange.lower, isoRange.upper) else targetIso
             )
-            var exposure: Long = shutter
+            var exposure: Long = shutter ?: semiAutoShutterNs
             chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { range ->
                 exposure = exposure.coerceIn(range.lower, range.upper)
             }
@@ -853,6 +1020,155 @@ class CameraController(
                     CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
                     evCompensationIndex.coerceIn(range.lower, range.upper)
                 )
+            }
+        }
+    }
+
+    fun getEvRange(): Range<Int> =
+        activeCharacteristics?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            ?: Range(-6, 6)
+
+    fun getEvStepSize(): Float = evStepInStops()
+
+    fun getIsoRange(): Range<Int> =
+        activeCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: Range(50, 3200)
+
+    fun getExposureRange(): Range<Long> =
+        activeCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: Range(100_000L, 1_000_000_000L)
+
+    fun cachedAutoIso(): Int = lastAutoIso ?: lastReportedIso
+
+    fun cachedAutoExposureNs(): Long = lastAutoShutterNs ?: lastReportedShutterNs
+
+    fun currentEvSteps(): Int = evCompensationIndex
+
+    fun isFullAutoExposure(): Boolean = manualIso == null && manualShutterNs == null
+
+    fun isFullManualExposure(): Boolean = manualIso != null && manualShutterNs != null
+
+    fun isSemiAutoExposure(): Boolean = (manualIso != null) xor (manualShutterNs != null)
+
+    /** Feeds normalized Rec.709 scene luminance [0, 1] for semi-auto software AE. */
+    fun updateSceneLuma(luma: Float) {
+        if (luma.isFinite()) {
+            lastSceneLuma = luma.coerceIn(0f, 1f)
+            sceneLumaSeq++
+        }
+    }
+
+    fun enterFullAuto() {
+        manualIso = null
+        manualShutterNs = null
+        bgHandler.post { refreshRepeatingPreview() }
+    }
+
+    /** Adjusts EV compensation in integer steps across A/A, A/Manual, and Manual/A. */
+    fun setEvCompensationSteps(steps: Int) {
+        val range = getEvRange()
+        evCompensationIndex = steps.coerceIn(range.lower, range.upper)
+        bgHandler.post { refreshRepeatingPreview() }
+    }
+
+    /**
+     * Sets manual ISO (or null for Auto ISO `A`). Seeded from the live metered
+     * value when entering A/Manual or Manual/A for bumpless handoff.
+     */
+    fun setManualIso(iso: Int?) {
+        val isoRange = getIsoRange()
+        val expRange = getExposureRange()
+        val prevManualIso = manualIso != null
+        val prevManualSs = manualShutterNs != null
+        val nextIso = iso?.coerceIn(isoRange.lower, isoRange.upper)
+        manualIso = nextIso
+        val nextManualIso = nextIso != null
+        if (!nextManualIso && prevManualSs && (prevManualIso || !prevManualSs)) {
+            semiAutoIso = (lastAutoIso ?: lastReportedIso).coerceIn(isoRange.lower, isoRange.upper)
+            aeFrameCounter = 0
+            lastConsumedSceneLumaSeq = sceneLumaSeq
+        } else if (nextManualIso && !prevManualSs && (!prevManualIso || prevManualSs)) {
+            val maxAutoShutter = minOf(expRange.upper, MAX_SEMI_AUTO_SHUTTER_NS)
+            semiAutoShutterNs = (lastAutoShutterNs ?: lastReportedShutterNs)
+                .coerceIn(expRange.lower, maxAutoShutter)
+            aeFrameCounter = 0
+            lastConsumedSceneLumaSeq = sceneLumaSeq
+        }
+        bgHandler.post { refreshRepeatingPreview() }
+    }
+
+    /**
+     * Sets manual shutter speed in ns (or null for Auto Shutter `A`). Seeded
+     * from the live metered value when entering A/Manual or Manual/A.
+     */
+    fun setManualShutterNs(shutterNs: Long?) {
+        val isoRange = getIsoRange()
+        val expRange = getExposureRange()
+        val prevManualIso = manualIso != null
+        val prevManualSs = manualShutterNs != null
+        val nextShutter = shutterNs?.coerceIn(expRange.lower, expRange.upper)
+        manualShutterNs = nextShutter
+        val nextManualSs = nextShutter != null
+        if (!nextManualSs && prevManualIso && (prevManualSs || !prevManualIso)) {
+            val maxAutoShutter = minOf(expRange.upper, MAX_SEMI_AUTO_SHUTTER_NS)
+            semiAutoShutterNs = (lastAutoShutterNs ?: lastReportedShutterNs)
+                .coerceIn(expRange.lower, maxAutoShutter)
+            aeFrameCounter = 0
+            lastConsumedSceneLumaSeq = sceneLumaSeq
+        } else if (nextManualSs && !prevManualIso && (!prevManualSs || prevManualIso)) {
+            semiAutoIso = (lastAutoIso ?: lastReportedIso).coerceIn(isoRange.lower, isoRange.upper)
+            aeFrameCounter = 0
+            lastConsumedSceneLumaSeq = sceneLumaSeq
+        }
+        bgHandler.post { refreshRepeatingPreview() }
+    }
+
+    /**
+     * Damped software AE feedback loop for semi-auto modes (A/Manual Shutter
+     * Priority and Manual/A ISO Priority). Acts only on fresh raw metering
+     * samples with a 3-frame cooldown to avoid hunting/oscillation.
+     */
+    private fun runSemiAutoAeStep(chars: CameraCharacteristics) {
+        aeFrameCounter++
+        val seq = sceneLumaSeq
+        if (seq == lastConsumedSceneLumaSeq || aeFrameCounter < 3) return
+        val sceneLuma = lastSceneLuma
+        if (sceneLuma < 0f) return
+        lastConsumedSceneLumaSeq = seq
+        aeFrameCounter = 0
+
+        val evStops = evCompensationIndex * evStepInStops()
+        val targetLuma = (0.44 * 2.0.pow(evStops / 2.2)).coerceIn(0.08, 0.90)
+        val delta = targetLuma - sceneLuma.toDouble()
+        if (abs(delta) < 0.035) return
+
+        val rawLinearRatio = (targetLuma / sceneLuma.coerceAtLeast(0.02f).toDouble()).pow(2.2)
+        val dampedRatio = rawLinearRatio.pow(0.28).coerceIn(0.85, 1.18)
+
+        val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: Range(50, 3200)
+        val expRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: Range(100_000L, 1_000_000_000L)
+        val maxFrame = chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+            ?: MAX_SEMI_AUTO_SHUTTER_NS
+
+        val hasManualIso = manualIso != null
+        val hasManualSs = manualShutterNs != null
+        if (!hasManualIso && hasManualSs) {
+            val nextIso = (semiAutoIso * dampedRatio).roundToInt()
+                .coerceIn(isoRange.lower, isoRange.upper)
+            if (abs(nextIso - semiAutoIso) >= 1) {
+                semiAutoIso = nextIso
+                refreshRepeatingPreview()
+            }
+        } else if (hasManualIso && !hasManualSs) {
+            val maxExp = minOf(expRange.upper, maxFrame, MAX_SEMI_AUTO_SHUTTER_NS)
+            val nextExp = (semiAutoShutterNs * dampedRatio).toLong()
+                .coerceIn(expRange.lower, maxExp)
+            val threshold = maxOf(50_000L, semiAutoShutterNs / 50L)
+            if (abs(nextExp - semiAutoShutterNs) >= threshold) {
+                semiAutoShutterNs = nextExp
+                refreshRepeatingPreview()
             }
         }
     }
@@ -1291,6 +1607,10 @@ class CameraController(
         activeCharacteristics = null
         rawSurfaceInSession = false
         jpegSurfaceInSession = false
+        aeAfLocked = false
+        lastAfFocused = null
+        lastAfScanning = null
+        afTriggerMinFrame = 0L
 
         synchronized(correlationLock) {
             for (img in pendingImages.values) {
@@ -1367,5 +1687,8 @@ class CameraController(
         /** Tapped metering window half-extent bounds, in sensor-array pixels. */
         private const val FOCUS_REGION_MIN_HALF_PX = 150
         private const val FOCUS_REGION_MAX_HALF_PX = 200
+
+        /** Upper bound on floating shutter in ISO Priority for smooth live preview. */
+        private const val MAX_SEMI_AUTO_SHUTTER_NS = 1_000_000_000L / 15L
     }
 }

@@ -250,6 +250,7 @@ class ShaderMathAndEffectsTest {
     @Test
     fun hslBandsSweepSmoothlyAndRespectBandCenters() {
         val base = quiet()
+        val bandCenters = floatArrayOf(0f, 30f, 60f, 120f, 180f, 240f, 275f, 315f)
         for (band in 0 until LookParams.HSL_BANDS) {
             val hsl = FloatArray(LookParams.HSL_BANDS)
             hsl[band] = 1f
@@ -258,6 +259,8 @@ class ShaderMathAndEffectsTest {
             var prevOut: FloatArray? = null
             var hueShiftAtCenter = 0f
             var hueShiftAtNeighbor = 0f
+            val center = bandCenters[band]
+            val neighbor = bandCenters[(band + 1) % LookParams.HSL_BANDS]
             for (degTenth in 0 until 720) {
                 val h = degTenth * 0.5f
                 val patch = FilmMath.hsv2rgb(floatArrayOf(h, 0.7f, 0.75f))
@@ -265,9 +268,8 @@ class ShaderMathAndEffectsTest {
                 val outHue = FilmMath.rgbHue(out)
                 assertTrue("hue collapsed to achromatic at $h", outHue >= 0f)
                 val shift = hueDelta(outHue, h)
-                if (abs(h - band * 45f) < 0.3f) hueShiftAtCenter = shift
-                val neighbor = band * 45f + 45f
-                if (abs(h - (if (neighbor >= 360f) neighbor - 360f else neighbor)) < 0.3f) {
+                if (abs(h - center) < 0.3f) hueShiftAtCenter = shift
+                if (abs(h - neighbor) < 0.3f) {
                     hueShiftAtNeighbor = shift
                 }
                 prevOut?.let { p ->

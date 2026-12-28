@@ -188,6 +188,32 @@ object FilmMath {
             c[2] += -0.012f * l.pushPull * ppToe
         }
 
+        // 2B) Photochemical Highlight Shoulder (tanh roll-off before tone curve,
+        //     1:1 parity with reelLit Stage 2B).
+        if (effRolloff > 0.001f) {
+            val hrAmt = effRolloff.coerceIn(0f, 1f)
+            val hrLuma = luma(floatArrayOf(max(c[0], 0f), max(c[1], 0f), max(c[2], 0f)))
+            val hrPeak = max(hrLuma, max(max(c[0], 0f), max(c[1], 0f).coerceAtLeast(max(c[2], 0f))))
+            val knee = 0.86f + (0.58f - 0.86f) * hrAmt
+            if (hrPeak > knee) {
+                val headroom = max(1f - knee, 1e-4f)
+                val u = (hrPeak - knee) / headroom
+                val rollBlend = smooth(0f, 0.20f, hrAmt)
+                val tanhU = kotlin.math.tanh(u.toDouble()).toFloat()
+                val newPeak = hrPeak + (knee + headroom * tanhU - hrPeak) * rollBlend
+                val scale = newPeak / max(hrPeak, 1e-4f)
+                val cr = max(c[0], 0f) * scale
+                val cg = max(c[1], 0f) * scale
+                val cb = max(c[2], 0f) * scale
+                val compLuma = luma(floatArrayOf(cr, cg, cb))
+                val pathLuma = compLuma + (newPeak - compLuma) * 0.65f
+                val desatAmt = (smooth(knee, 1.05f, hrPeak) * hrAmt * 0.38f).coerceIn(0f, 0.60f)
+                c[0] = (cr + (pathLuma * 1.000f - cr) * desatAmt).coerceIn(0f, 1f)
+                c[1] = (cg + (pathLuma * 0.985f - cg) * desatAmt).coerceIn(0f, 1f)
+                c[2] = (cb + (pathLuma * 0.955f - cb) * desatAmt).coerceIn(0f, 1f)
+            }
+        }
+
         // 2b) Tone curves: per-channel splines first, then the luma curve as a
         //     hue-preserving gain (linear ramp sampling == spline evaluation here).
         if (!l.isCurveIdentity()) {
@@ -246,16 +272,20 @@ object FilmMath {
             }
         }
 
-        // 3b) Filmic highlight shoulder (strictly compressing, C1-continuous at 0.65).
+        // 3b) Filmic highlight shoulder (cross-faded out as Stage 2B takes over,
+        //     keeping post-glow HDR headroom compression when glow is active).
         val preR = max(baseLin[0], 0f).pow(1f / 2.2f)
         val preG = max(baseLin[1], 0f).pow(1f / 2.2f)
         val preB = max(baseLin[2], 0f).pow(1f / 2.2f)
         c[0] = preR; c[1] = preG; c[2] = preB
-        if (effRolloff > 0.001f) {
+        val s3bRoll = effRolloff * (1f - smooth(0f, 0.20f, effRolloff))
+        val glowRoll = if (l.halation > 0.001f || l.bloom > 0.001f) effRolloff * 0.55f else 0f
+        val effS3b = max(s3bRoll, glowRoll)
+        if (effS3b > 0.001f) {
             val shoulderLuma = luma(c)
             if (shoulderLuma > 0.65f) {
                 val excess = shoulderLuma - 0.65f
-                val a = effRolloff * 0.85f
+                val a = effS3b * 0.85f
                 val compressed = excess / (1f + 2f * a * excess)
                 val targetLuma = 0.65f + compressed
                 val gain = targetLuma / max(shoulderLuma, 1e-4f)
@@ -293,6 +323,28 @@ object FilmMath {
             for (i in 0..2) c[i] = satLuma + (c[i] - satLuma) * l.saturation
         }
 
+        // Subtractive CMY Print Density (1:1 parity with reelLit Stage 6B).
+        if (l.colorDensity > 0.001f) {
+            val r0 = max(c[0], 0f); val g0 = max(c[1], 0f); val b0 = max(c[2], 0f)
+            val maxC = max(r0, max(g0, b0))
+            val minC = min(r0, min(g0, b0))
+            val sat = if (maxC > 1e-4f) (maxC - minC) / maxC else 0f
+            if (maxC > 1e-4f && sat > 1e-4f) {
+                val shadowGuard = smooth(0.02f, 0.14f, maxC)
+                val highlightGuard = 1f - smooth(0.72f, 0.96f, maxC)
+                val satCurve = smooth(0.02f, 0.65f, sat.coerceIn(0f, 1f))
+                val yellowProt = ((min(r0, g0) - b0) / max(maxC, 1e-4f)).coerceIn(0f, 1f)
+                val dyeWeight = 1f + (0.55f - 1f) * yellowProt
+                val tau = l.colorDensity * 2.15f * satCurve * dyeWeight * shadowGuard * highlightGuard
+                val displayTrans = exp(-tau / 2.2f)
+                val dyeGamma = 1f + l.colorDensity * 0.45f * satCurve * shadowGuard * highlightGuard
+                val scale = maxC * displayTrans
+                c[0] = ((r0 / maxC).coerceIn(0f, 1f).pow(dyeGamma) * scale).coerceIn(0f, 1f)
+                c[1] = ((g0 / maxC).coerceIn(0f, 1f).pow(dyeGamma) * scale).coerceIn(0f, 1f)
+                c[2] = ((b0 / maxC).coerceIn(0f, 1f).pow(dyeGamma) * scale).coerceIn(0f, 1f)
+            }
+        }
+
         if (!l.isHslNeutral()) {
             val hue = rgbHue(c)
             if (hue >= 0f) {
@@ -300,25 +352,19 @@ object FilmMath {
                 val mx = max(c[0], max(c[1], c[2]))
                 val mn = min(c[0], min(c[1], c[2]))
                 val chroma = mx - mn
-                val wArr = FloatArray(8)
-                var wSum = 0f
-                for (i in 0 until 8) {
-                    val center = i * 45f
-                    var dist = kotlin.math.abs(hue - center)
-                    dist = min(dist, 360f - dist)
-                    val w = 1f - smooth(15f, 37.5f, dist)
-                    wArr[i] = w
-                    wSum += w
-                }
-                val invWSum = if (wSum > 1f) 1f / wSum else 1f
+                val centers = floatArrayOf(0f, 30f, 60f, 120f, 180f, 240f, 275f, 315f)
+                val prevGaps = floatArrayOf(45f, 30f, 30f, 60f, 60f, 60f, 35f, 40f)
+                val nextGaps = floatArrayOf(30f, 30f, 60f, 60f, 60f, 35f, 40f, 45f)
                 var hueShift = 0f
                 var satMul = 1f
                 var lumShift = 0f
                 for (i in 0 until 8) {
-                    val wn = wArr[i] * invWSum
-                    hueShift += l.hslHue.getOrElse(i) { 0f } * 30f * wn
-                    satMul += l.hslSat.getOrElse(i) { 0f } * wn
-                    lumShift += l.hslLum.getOrElse(i) { 0f } * 0.30f * wn
+                    val dHue = mod(hue - centers[i] + 540f, 360f) - 180f
+                    val halfW = if (dHue >= 0f) nextGaps[i] else prevGaps[i]
+                    val w = (1f - kotlin.math.abs(dHue) / max(halfW, 1f)).coerceIn(0f, 1f)
+                    hueShift += l.hslHue.getOrElse(i) { 0f } * 30f * w
+                    satMul += l.hslSat.getOrElse(i) { 0f } * w
+                    lumShift += l.hslLum.getOrElse(i) { 0f } * 0.30f * w
                 }
                 val s = chroma / max(mx, 1e-4f)
                 val newHue = mod(hue + hueShift, 360f)

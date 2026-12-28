@@ -52,6 +52,21 @@ class LutRenderer(
     @Volatile
     var onHistogramFrame: ((ByteArray, Int, Int) -> Unit)? = null
 
+    /** Throttled pre-grade raw scene luminance metering for semi-auto AE. */
+    @Volatile
+    var rawMeteringEnabled = false
+
+    @Volatile
+    var onRawSceneLuma: ((Float) -> Unit)? = null
+
+    private var meterProgram = 0
+    private var meterTexMatrixLoc = -1
+    private var meterCameraTexLoc = -1
+    private var meterFbo = 0
+    private var meterTex = 0
+    private var meterPixels: ByteBuffer? = null
+    private var lastMeterMs = 0L
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var histFrameId = 0
 
@@ -204,6 +219,9 @@ class LutRenderer(
     private var compositePaperDmaxLoc = -1
     private var compositeCornerSoftnessLoc = -1
     private var compositePushPullLoc = -1
+    private var compositeColorDensityLoc = -1
+    private var compositeGrainSoftnessLoc = -1
+    private var compositeGrainColorLoc = -1
 
     // Sensor preview buffer dimensions (for uTexelSize in the micro-softness tap).
     @Volatile
@@ -287,6 +305,7 @@ class LutRenderer(
         clarityHeight = clarityDims.second
         recreateQuarterResFbos(fboWidth, fboHeight)
         setupHistogramTarget()
+        setupMeterTarget()
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -474,6 +493,9 @@ class LutRenderer(
         GLES30.glUniform1f(compositePaperDmaxLoc, look.paperDmaxTint.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeCornerSoftnessLoc, look.cornerSoftness.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositePushPullLoc, look.pushPull.coerceIn(-2f, 2f))
+        GLES30.glUniform1f(compositeColorDensityLoc, look.colorDensity.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeGrainSoftnessLoc, look.grainSoftness.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeGrainColorLoc, look.grainColor.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeBypassLoc, if (bypass) 1f else 0f)
         // Viewfinder-only DaVinci split wipe; exports never see a non-negative value
         // (the baker hardcodes -1f). Read once per frame for a coherent divider.
@@ -505,6 +527,7 @@ class LutRenderer(
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
         sampleHistogramFrame(vaoBound = true)
+        sampleRawSceneLuma()
         GLES30.glBindVertexArray(0)
     }
 
@@ -633,6 +656,57 @@ class LutRenderer(
             .order(ByteOrder.nativeOrder())
     }
 
+    private fun setupMeterTarget() {
+        if (meterFbo != 0) return
+        val pair = createFboWithTexture(METER_W, METER_H)
+        meterFbo = pair.first
+        meterTex = pair.second
+        meterPixels = ByteBuffer
+            .allocateDirect(METER_W * METER_H * 4)
+            .order(ByteOrder.nativeOrder())
+    }
+
+    /**
+     * Throttled pre-grade Rec.709 scene luminance readback (~10 fps) for
+     * semi-auto AE modes (Shutter Priority / ISO Priority). Runs on the GL
+     * thread only while enabled; reuses uTexMatrix and uCameraTex so zero new
+     * GLSL uniform names are introduced.
+     */
+    private fun sampleRawSceneLuma() {
+        if (!rawMeteringEnabled || meterFbo == 0 || meterProgram == 0) return
+        val cb = onRawSceneLuma ?: return
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - lastMeterMs < 95L) return
+        val buffer = meterPixels ?: return
+        lastMeterMs = nowMs
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, meterFbo)
+        GLES30.glViewport(0, 0, METER_W, METER_H)
+        GLES30.glUseProgram(meterProgram)
+        GLES30.glUniformMatrix4fv(meterTexMatrixLoc, 1, false, stMatrix, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
+        GLES30.glUniform1i(meterCameraTexLoc, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+        buffer.position(0)
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+        GLES30.glReadPixels(0, 0, METER_W, METER_H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        var sum = 0.0
+        val count = METER_W * METER_H
+        for (i in 0 until count) {
+            val base = i * 4
+            val r = buffer.get(base).toInt() and 0xFF
+            val g = buffer.get(base + 1).toInt() and 0xFF
+            val b = buffer.get(base + 2).toInt() and 0xFF
+            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        val meanLuma = (sum / (count * 255.0)).toFloat().coerceIn(0f, 1f)
+        cb.invoke(meanLuma)
+    }
+
     fun release() {
         surfaceTexture?.setOnFrameAvailableListener(null)
         runCatching { surfaceTexture?.release() }
@@ -699,6 +773,10 @@ class LutRenderer(
         thresholdDehazeLoc = GLES30.glGetUniformLocation(thresholdProgram, "uDehaze")
         thresholdPushPullLoc = GLES30.glGetUniformLocation(thresholdProgram, "uPushPull")
 
+        meterProgram = linkProgram(CAMERA_VERTEX_SHADER, METER_FRAGMENT_SHADER)
+        meterTexMatrixLoc = GLES30.glGetUniformLocation(meterProgram, "uTexMatrix")
+        meterCameraTexLoc = GLES30.glGetUniformLocation(meterProgram, "uCameraTex")
+
         blurProgram = linkProgram(BLUR_VERTEX_SHADER, BLUR_FRAGMENT_SHADER)
         blurInputTexLoc = GLES30.glGetUniformLocation(blurProgram, "uInputTex")
         blurTexelStepLoc = GLES30.glGetUniformLocation(blurProgram, "uTexelStep")
@@ -759,6 +837,9 @@ class LutRenderer(
         compositePaperDmaxLoc = GLES30.glGetUniformLocation(compositeProgram, "uPaperDmaxTint")
         compositeCornerSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uCornerSoftness")
         compositePushPullLoc = GLES30.glGetUniformLocation(compositeProgram, "uPushPull")
+        compositeColorDensityLoc = GLES30.glGetUniformLocation(compositeProgram, "uColorDensity")
+        compositeGrainSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainSoftness")
+        compositeGrainColorLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainColor")
     }
 
     private fun setupCameraTexture() {
@@ -1016,6 +1097,19 @@ class LutRenderer(
             GLES30.glDeleteTextures(1, intArrayOf(histTex), 0)
             histTex = 0
         }
+        if (meterProgram != 0) {
+            GLES30.glDeleteProgram(meterProgram)
+            meterProgram = 0
+        }
+        if (meterFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(meterFbo), 0)
+            meterFbo = 0
+        }
+        if (meterTex != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(meterTex), 0)
+            meterTex = 0
+        }
+        meterPixels = null
         histPixels = null
         histBuffers[0] = null
         histBuffers[1] = null
@@ -1284,6 +1378,9 @@ uniform float uHalationContrast;
 uniform float uPaperDmaxTint;
 uniform float uCornerSoftness;
 uniform float uPushPull;
+uniform float uColorDensity;
+uniform float uGrainSoftness;
+uniform float uGrainColor;
 uniform float uBeforeAfterBypass;
 uniform float uCompareSplitX;
 // Viewfinder framing mask in screen uv: (x0,y0,x1,y1). Disabled when the rect
@@ -1304,6 +1401,76 @@ highp float hash12(highp vec2 p) {
     highp vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
+}
+
+// 32-bit highp integer PCG hashes & rotated simplex dye-cloud grain helpers
+// (1:1 parity with reelLit CinemaRenderer).
+highp float printHash21(vec2 p) {
+    highp uvec2 q = uvec2(highp ivec2(floor(p)) + ivec2(100000));
+    q = q * 1664525u + 1013904223u;
+    q.x += q.y * 1664525u;
+    q.y += q.x * 1664525u;
+    q = q ^ (q >> 16u);
+    q.x += q.y * 1664525u;
+    q.y += q.x * 1664525u;
+    q = q ^ (q >> 16u);
+    return float(q.x & 0x00FFFFFFu) * (1.0 / 16777216.0);
+}
+
+highp float printHash31(highp ivec2 p, highp uint frame) {
+    highp uvec3 q = uvec3(uint(p.x + 131072), uint(p.y + 131072), frame);
+    q = q * 1664525u + 1013904223u;
+    q.x += q.y * q.z;
+    q.y += q.z * q.x;
+    q.z += q.x * q.y;
+    q ^= q >> 16u;
+    q.x += q.y * q.z;
+    q.y += q.z * q.x;
+    q.z += q.x * q.y;
+    return float(q.x & 0x00FFFFFFu) * (1.0 / 16777216.0);
+}
+
+float printSimplexGrain(vec2 p, highp uint frame) {
+    const float K1 = 0.366025404;
+    const float K2 = 0.211324865;
+    vec2 i = floor(p + (p.x + p.y) * K1);
+    vec2 a = p - i + (i.x + i.y) * K2;
+    vec2 o = (a.x > a.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec2 b = a - o + K2;
+    vec2 c = a - 1.0 + 2.0 * K2;
+
+    vec3 h = max(0.5 - vec3(dot(a, a), dot(b, b), dot(c, c)), 0.0);
+    vec3 w = h * h * h * h;
+
+    highp ivec2 ii = ivec2(i);
+    highp ivec2 io = ivec2(o);
+    float n0 = printHash31(ii, frame) - 0.5;
+    float n1 = printHash31(ii + io, frame) - 0.5;
+    float n2 = printHash31(ii + ivec2(1, 1), frame) - 0.5;
+    return dot(w, vec3(n0, n1, n2)) * 28.0;
+}
+
+float printDyeCloudSample(vec2 gUv, vec2 fragPx, highp uint frame, float sizeNorm, float softness) {
+    highp ivec2 px = ivec2(floor(fragPx));
+    float fine = (printHash31(px, frame) + printHash31(px + ivec2(37, 91), frame ^ 0x9E3779B9u) - 1.0) * 0.55;
+
+    const mat2 ROT1 = mat2(0.9205, -0.3907, 0.3907, 0.9205);
+    const mat2 ROT2 = mat2(0.4848, -0.8746, 0.8746, 0.4848);
+    float cloud1 = printSimplexGrain(ROT1 * gUv, frame);
+    float cloud2 = printSimplexGrain((ROT2 * gUv) * 0.53 + vec2(13.7, 29.1), frame ^ 0x85EBCA6Bu);
+    float clouds = (0.65 * cloud1 + 0.35 * cloud2) * 1.15;
+
+    float cloudMix = clamp(max(softness, smoothstep(0.05, 0.45, sizeNorm)), 0.0, 1.0);
+    return mix(fine, clouds, cloudMix);
+}
+
+vec3 sampleCamCA(vec2 p, vec2 caOff) {
+    if (uChromaAberration <= 0.001) return texture(uCameraTex, p).rgb;
+    return vec3(
+        texture(uCameraTex, p + caOff).r,
+        texture(uCameraTex, p).g,
+        texture(uCameraTex, p - caOff).b
+    );
 }
 
 float rgbHue(vec3 c) {
@@ -1383,7 +1550,7 @@ void main() {
     }
 
     // --- 1) Lens input: edge-weighted radial chromatic aberration (R/B split, sharp center).
-    vec3 baseColor;
+    vec2 caOff = vec2(0.0);
     if (uChromaAberration > 0.001) {
         // Pixel-isotropic radial split: distance measured in SQUARE pixels via
         // uPixelScale (portrait vs landscape identical fringe geometry),
@@ -1393,25 +1560,26 @@ void main() {
         vec2 dRaw = (vScreenUv - 0.5) * uPixelScale;
         float cornerLen = max(0.5 * length(uPixelScale), 1e-4);
         vec2 d = dRaw * (0.7071 / cornerLen);
-        vec2 caOff = d * dot(d, d) * uChromaAberration * 0.018 / uPixelScale;
-        baseColor.r = texture(uCameraTex, vCameraUv + caOff).r;
-        baseColor.g = texture(uCameraTex, vCameraUv).g;
-        baseColor.b = texture(uCameraTex, vCameraUv - caOff).b;
-    } else {
-        baseColor = texture(uCameraTex, vCameraUv).rgb;
+        caOff = d * dot(d, d) * uChromaAberration * 0.018 / uPixelScale;
     }
+    vec3 baseColor = sampleCamCA(vCameraUv, caOff);
 
-    // --- 1b) Vintage glass softness: 4-tap frame-percentage UV blend so 12MP
-    //         bakes and live viewfinder match identically above Nyquist.
+    // --- 1b) Vintage glass softness: neutral 9-tap direct camera sample
+    //         composed with CA (weights sum to 1.0: 0.28 + 4*0.11 + 4*0.07).
     if (uLensSoftness > 0.001) {
         vec2 scD = vScreenUv - 0.5;
         float csScale = mix(1.0, min(dot(scD, scD) * 4.5, 1.0), uCornerSoftness);
         highp vec2 soft = (vec2(0.0028) / uPixelScale) * csScale;
-        vec3 softSum = texture(uCameraTex, vCameraUv + vec2(soft.x, 0.0)).rgb
-            + texture(uCameraTex, vCameraUv - vec2(soft.x, 0.0)).rgb
-            + texture(uCameraTex, vCameraUv + vec2(0.0, soft.y)).rgb
-            + texture(uCameraTex, vCameraUv - vec2(0.0, soft.y)).rgb;
-        baseColor = mix(baseColor, softSum * 0.25, uLensSoftness * 0.85);
+        vec3 softSum = baseColor * 0.28
+            + sampleCamCA(vCameraUv + vec2(soft.x, 0.0), caOff) * 0.11
+            + sampleCamCA(vCameraUv - vec2(soft.x, 0.0), caOff) * 0.11
+            + sampleCamCA(vCameraUv + vec2(0.0, soft.y), caOff) * 0.11
+            + sampleCamCA(vCameraUv - vec2(0.0, soft.y), caOff) * 0.11
+            + sampleCamCA(vCameraUv + soft, caOff) * 0.07
+            + sampleCamCA(vCameraUv - soft, caOff) * 0.07
+            + sampleCamCA(vCameraUv + vec2(soft.x, -soft.y), caOff) * 0.07
+            + sampleCamCA(vCameraUv + vec2(-soft.x, soft.y), caOff) * 0.07;
+        baseColor = mix(baseColor, softSum, clamp(uLensSoftness * 0.85, 0.0, 0.85));
     }
 
     // --- 2) Basic tone: Exposure -> Brightness -> Warmth/Tint -> Contrast ->
@@ -1450,9 +1618,11 @@ void main() {
     if (abs(uClarity) > 0.001) {
         vec3 lowFreq = texture(uLowFreqTex, vScreenUv).rgb;
         float clLuma = dot(clamp(baseColor, 0.0, 1.0), LUMA_W);
+        float lowLuma = dot(clamp(lowFreq, 0.0, 1.0), LUMA_W);
         float midMask = 4.0 * clLuma * (1.0 - clLuma);
-        baseColor += (baseColor - lowFreq) * (uClarity * 0.90 * midMask);
-        baseColor = clamp(baseColor, 0.0, 1.0);
+        float targetLuma = max(clLuma + (clLuma - lowLuma) * (uClarity * 0.90 * midMask), 0.0);
+        float lumaScale = clamp(targetLuma / max(clLuma, 1e-4), 0.35, 2.25);
+        baseColor = clamp(baseColor * lumaScale, 0.0, 1.0);
     }
 
     // --- 2a''') Pushed shadow-toe tint drift (photochemical olive-cool cast on pushes).
@@ -1460,6 +1630,28 @@ void main() {
         float ppLuma = dot(clamp(baseColor, 0.0, 1.0), LUMA_W);
         float ppToe = 1.0 - smoothstep(0.0, 0.4, ppLuma);
         baseColor += vec3(-0.032, 0.022, -0.012) * uPushPull * ppToe;
+    }
+
+    // --- 2B) Photochemical Highlight Shoulder (tanh roll-off before tone curve,
+    //         1:1 parity with reelLit Stage 2B).
+    if (effRolloff > 0.001) {
+        vec3 hrIn = max(baseColor, 0.0);
+        float hrLuma = dot(hrIn, LUMA_W);
+        float hrPeak = max(hrLuma, max(hrIn.r, max(hrIn.g, hrIn.b)));
+        float hrAmt = clamp(effRolloff, 0.0, 1.0);
+        float knee = mix(0.86, 0.58, hrAmt);
+        if (hrPeak > knee) {
+            float headroom = max(1.0 - knee, 1e-4);
+            float u = (hrPeak - knee) / headroom;
+            float rollBlend = smoothstep(0.0, 0.20, hrAmt);
+            float newPeak = mix(hrPeak, knee + headroom * tanh(u), rollBlend);
+            vec3 compressed = hrIn * (newPeak / max(hrPeak, 1e-4));
+            float compLuma = dot(compressed, LUMA_W);
+            float pathLuma = mix(compLuma, newPeak, 0.65);
+            float desatAmt = smoothstep(knee, 1.05, hrPeak) * hrAmt * 0.38;
+            vec3 warmBase = vec3(pathLuma) * vec3(1.0, 0.985, 0.955);
+            baseColor = clamp(mix(compressed, warmBase, clamp(desatAmt, 0.0, 0.60)), 0.0, 1.0);
+        }
     }
 
     // --- 2b) Tone curve from the CPU-baked 256x1 ramp (r=luma, g=red, b=green, a=blue):
@@ -1501,14 +1693,18 @@ void main() {
     }
 
     // --- 3b) Filmic highlight shoulder (strictly compressing, C1-continuous at 0.65):
-    //         operates on unclamped HDR headroom above 0.65 BEFORE final [0,1] clamp
-    //         and 3D LUT so bright areas roll off smoothly instead of clipping.
+    //         Cross-faded out as Stage 2B's tanh shoulder takes over so highlights
+    //         do not double-compress, while keeping post-glow HDR headroom
+    //         compression active when halation or bloom adds energy above 1.0.
     vec3 preRolloff = pow(max(baseLin, vec3(0.0)), vec3(1.0 / 2.2));
-    if (effRolloff > 0.001) {
+    float s3bRoll = effRolloff * (1.0 - smoothstep(0.0, 0.20, effRolloff));
+    float glowRoll = (uHalation > 0.001 || uBloom > 0.001) ? effRolloff * 0.55 : 0.0;
+    float effS3b = max(s3bRoll, glowRoll);
+    if (effS3b > 0.001) {
         float shoulderLuma = dot(preRolloff, LUMA_W);
         if (shoulderLuma > 0.65) {
             float excess = shoulderLuma - 0.65;
-            float a = effRolloff * 0.85;
+            float a = effS3b * 0.85;
             float compressed = excess / (1.0 + 2.0 * a * excess);
             float targetLuma = 0.65 + compressed;
             preRolloff *= targetLuma / max(shoulderLuma, 1e-4);
@@ -1545,6 +1741,27 @@ void main() {
         color = mix(vec3(satLuma), color, uSaturation);
     }
 
+    // Subtractive CMY Print Density (1:1 parity with reelLit Stage 6B):
+    // Beer-Lambert absorption with shadow + highlight cloud-edge protection.
+    if (uColorDensity > 0.001) {
+        vec3 cdIn = max(color, 0.0);
+        float maxC = max(max(cdIn.r, cdIn.g), cdIn.b);
+        float minC = min(min(cdIn.r, cdIn.g), cdIn.b);
+        float sat = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
+        if (maxC > 1e-4 && sat > 1e-4) {
+            float shadowGuard = smoothstep(0.02, 0.14, maxC);
+            float highlightGuard = 1.0 - smoothstep(0.72, 0.96, maxC);
+            float satCurve = smoothstep(0.02, 0.65, clamp(sat, 0.0, 1.0));
+            float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
+            float dyeWeight = mix(1.0, 0.55, yellowProt);
+            float tau = uColorDensity * 2.15 * satCurve * dyeWeight * shadowGuard * highlightGuard;
+            float displayTrans = exp(-tau / 2.2);
+            vec3 normChroma = clamp(cdIn / max(maxC, 1e-4), 0.0, 1.0);
+            float dyeGamma = 1.0 + uColorDensity * 0.45 * satCurve * shadowGuard * highlightGuard;
+            color = clamp(pow(normChroma, vec3(dyeGamma)) * (maxC * displayTrans), 0.0, 1.0);
+        }
+    }
+
     if (uHslActive > 0.5) {
         float hue = rgbHue(color);
         if (hue >= 0.0) {
@@ -1552,25 +1769,20 @@ void main() {
             float mx = max(color.r, max(color.g, color.b));
             float mn = min(color.r, min(color.g, color.b));
             float chroma = mx - mn;
-            float wArr[8];
-            float wSum = 0.0;
-            for (int i = 0; i < 8; i++) {
-                float center = float(i) * 45.0;
-                float dist = abs(hue - center);
-                dist = min(dist, 360.0 - dist);
-                float w = 1.0 - smoothstep(15.0, 37.5, dist);
-                wArr[i] = w;
-                wSum += w;
-            }
-            float invWSum = wSum > 1.0 ? (1.0 / wSum) : 1.0;
+            // Exact HslBand centers matching reelLit (Red/Orange/Yellow/Green/Aqua/Blue/Purple/Magenta).
+            const float HSL_CENTERS[8]   = float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 275.0, 315.0);
+            const float HSL_PREV_GAPS[8] = float[8](45.0, 30.0, 30.0, 60.0, 60.0, 60.0, 35.0, 40.0);
+            const float HSL_NEXT_GAPS[8] = float[8](30.0, 30.0, 60.0, 60.0, 60.0, 35.0, 40.0, 45.0);
             float hueShift = 0.0;
             float satMul = 1.0;
             float lumShift = 0.0;
             for (int i = 0; i < 8; i++) {
-                float wn = wArr[i] * invWSum;
-                hueShift += uHsl[i].x * 30.0 * wn;
-                satMul += uHsl[i].y * wn;
-                lumShift += uHsl[i].z * 0.30 * wn;
+                float dHue = mod(hue - HSL_CENTERS[i] + 540.0, 360.0) - 180.0;
+                float halfW = (dHue >= 0.0) ? HSL_NEXT_GAPS[i] : HSL_PREV_GAPS[i];
+                float w = clamp(1.0 - abs(dHue) / max(halfW, 1.0), 0.0, 1.0);
+                hueShift += uHsl[i].x * 30.0 * w;
+                satMul += uHsl[i].y * w;
+                lumShift += uHsl[i].z * 0.30 * w;
             }
             float s = chroma / max(mx, 1e-4);
             float newHue = mod(hue + hueShift, 360.0);
@@ -1602,15 +1814,34 @@ void main() {
     }
 
     // --- 5) Emulsion finish: luminance-weighted organic grain (cell floor >= ~1px
-    //        on 1080w previews) + independent shadow-weighted silver-halide clumping.
+    //        on 1080w previews), optional 2-octave CMY dye-cloud grain (reelLit
+    //        parity), + independent shadow-weighted silver-halide clumping.
     if (effGrain > 0.001 || uGrainClump > 0.001) {
         float grainLuma = dot(clamp(color, 0.0, 1.0), LUMA_W);
-        float delta = 0.0;
+        vec3 delta = vec3(0.0);
         if (effGrain > 0.001) {
-            highp vec2 grainCell = floor(vScreenUv * uPixelScale * (520.0 / effGrainSize));
-            highp float n = hash12(grainCell + fract(uTime) * 257.0) - 0.5;
-            float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
-            delta += n * effGrain * grainWeight * 0.48;
+            if (uGrainSoftness > 0.001 || uGrainColor > 0.001) {
+                highp uint gFrame = uint(floor(mod(uTime * 60.0, 65536.0)));
+                float sizeNorm = clamp((effGrainSize - 0.5) / 2.0, 0.0, 1.0);
+                float cellScale = mix(1.0, 4.0, sizeNorm);
+                vec2 gUv = (vScreenUv * uPixelScale * 540.0) / cellScale;
+                float gNoiseL = printDyeCloudSample(gUv, gl_FragCoord.xy, gFrame, sizeNorm, uGrainSoftness);
+                vec3 dyeNoise = vec3(gNoiseL);
+                if (uGrainColor > 0.001) {
+                    float nR = printDyeCloudSample(gUv + vec2(0.37, -0.29), gl_FragCoord.xy, gFrame ^ 0x27D4EB2Du, sizeNorm, uGrainSoftness);
+                    float nG = printDyeCloudSample(gUv + vec2(-0.31, 0.41), gl_FragCoord.xy, gFrame ^ 0x165667B1u, sizeNorm, uGrainSoftness);
+                    float nL = (nR + nG + gNoiseL) * 0.33333;
+                    dyeNoise = mix(vec3(nL), vec3(nR, nG, gNoiseL), uGrainColor * 0.65);
+                }
+                float grainWeight = mix(0.25 + 3.0 * grainLuma * (1.0 - grainLuma), 4.0 * grainLuma * (1.0 - grainLuma), uGrainSoftness);
+                float grainAmp = mix(0.48, 0.28, clamp(max(uGrainSoftness, uGrainColor), 0.0, 1.0));
+                delta += dyeNoise * (effGrain * grainAmp * grainWeight);
+            } else {
+                highp vec2 grainCell = floor(vScreenUv * uPixelScale * (520.0 / effGrainSize));
+                highp float n = hash12(grainCell + fract(uTime) * 257.0) - 0.5;
+                float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
+                delta += vec3(n * effGrain * grainWeight * 0.48);
+            }
         }
         if (uGrainClump > 0.001) {
             // Un-nested from grainWeight toe suppression: strongest in shadows (luma 0.0-0.2).
@@ -1619,9 +1850,9 @@ void main() {
                 clumpCell + vec2(31.7, 57.1) + fract(uTime) * 91.0) - 0.5;
             float shadowBias = 1.0 - smoothstep(0.0, 0.65, grainLuma);
             float clumpAmp = max(effGrain, 0.16) * (0.25 + 0.75 * shadowBias * shadowBias);
-            delta += nc * uGrainClump * clumpAmp * 0.42;
+            delta += vec3(nc * uGrainClump * clumpAmp * 0.42);
         }
-        color += vec3(delta);
+        color += delta;
     }
 
     // --- 5b) RGB dye-cloud grain: per-channel silver-halide speckle (C-41 blue
@@ -1695,16 +1926,37 @@ void main() {
 
     // --- 8) Output. With the split wipe active, everything left of the divider
     //         shows the pristine source frame (no grading, LUT, grain, fade or
-    //         vignette); everything right shows the fully graded result.
+    //         vignette); everything right shows the fully graded result with
+    //         1-LSB triangular PDF output dither before 8-bit quantization.
     if (uCompareSplitX >= 0.0 && vScreenUv.x < uCompareSplitX) {
         fragColor = aspectFrame(vec4(clamp(rawFrame, 0.0, 1.0), 1.0), vScreenUv);
     } else {
-        fragColor = aspectFrame(vec4(clamp(color, 0.0, 1.0), 1.0), vScreenUv);
+        float ditherSeed = mod(uTime * 60.0, 4096.0);
+        float d1 = printHash21(gl_FragCoord.xy + vec2(ditherSeed * 1.37, 0.0));
+        float d2 = printHash21(gl_FragCoord.xy + vec2(0.0, ditherSeed * 2.13) + 17.3);
+        float tpdf = (d1 + d2 - 1.0) / 255.0;
+        fragColor = aspectFrame(vec4(clamp(color + vec3(tpdf), 0.0, 1.0), 1.0), vScreenUv);
     }
 }
 """
 
         internal val COMPOSITE_FRAGMENT_SHADER = compositeFragment(EXT_EXTERNAL, SAMPLER_EXTERNAL)
         internal val COMPOSITE_FRAGMENT_BAKER_SHADER = compositeFragment("", SAMPLER_2D)
+
+        private const val METER_W = 32
+        private const val METER_H = 24
+
+        // Reuses uCameraTex (bound to 0) so no extra uniform names leak into the
+        // renderer <-> baker uniform parity audits.
+        private const val METER_FRAGMENT_SHADER = """#version 300 es
+$EXT_EXTERNAL
+precision mediump float;
+in vec2 vCameraUv;
+$SAMPLER_EXTERNAL
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(texture(uCameraTex, vCameraUv).rgb, 1.0);
+}
+"""
     }
 }

@@ -476,22 +476,140 @@ class PhosLitQaSuiteTest {
     }
 
     @Test
-    fun editorHistoryIsDeliberatelyAbsent() {
-        // QA contract: phosLit ships NO undo/redo stack (verified absent in
-        // code AND layout across passes 4-6). Draft edits are last-write-wins
-        // through updateDraftLook; per-tab RESET buttons are the only revert.
-        // This gate fails if a half-wired history ever sneaks in untested.
+    fun editorHistoryIsWiredAndBoundedTo30Steps() {
         val main = src("app/src/main/java/com/phoslit/app/MainActivity.kt")
         val layout = src("app/src/main/res/layout/activity_main.xml")
-        assertTrue("unexpected undo/redo surface appeared",
-            !Regex("btnUndo|btnRedo|fun undo\\(|fun redo\\(|undoStack|redoStack").containsMatchIn(main) &&
-                !layout.contains("btnUndo") && !layout.contains("btnRedo"))
-        assertTrue("draft edits must stay last-write-wins",
-            main.contains("private fun updateDraftLook"))
-        // The only revert contract: per-tab resets + tap-label resets.
+        assertTrue("30-step undo/redo stacks must exist",
+            main.contains("undoStack") && main.contains("redoStack") &&
+                main.contains("undoStack.size >= 30"))
+        assertTrue("undo/redo buttons must exist in layout and be wired",
+            layout.contains("btnUndo") && layout.contains("btnRedo") &&
+                main.contains("btnUndo.setOnClickListener") &&
+                main.contains("btnRedo.setOnClickListener"))
+        // Per-tab resets + tap-label resets remain available alongside Undo/Redo.
         assertTrue("per-tab reset buttons must exist",
             main.contains("btnResetCube") && main.contains("btnResetCurve") &&
                 main.contains("btnResetHsl"))
+    }
+
+    @Test
+    fun unifiedExposureAndThemeParityContracts() {
+        val main = src("app/src/main/java/com/phoslit/app/MainActivity.kt")
+        val layout = src("app/src/main/res/layout/activity_main.xml")
+        val theme = src("app/src/main/res/values/themes.xml")
+        val scrubber = src("app/src/main/java/com/phoslit/app/ui/views/ExposureScrubberView.kt")
+        val camera = src("app/src/main/java/com/phoslit/app/camera/CameraController.kt")
+        val reelMain = File("../reelLit/src/main/java/com/reellits/app/MainActivity.kt")
+            .readText().replace("\r\n", "\n")
+
+        // 4-pill exposure strip + log2 scrubber in phosLit.
+        for (id in listOf("exposureScrubber", "pillAuto", "pillEv", "pillIso", "pillSs")) {
+            assertTrue("missing @$id in phosLit layout", layout.contains("android:id=\"@+id/$id\""))
+        }
+        for (id in listOf("pillAuto", "pillEv", "pillIso", "pillSs")) {
+            assertTrue("missing click listener for @$id in phosLit", main.contains("binding.$id.setOnClickListener"))
+        }
+        assertTrue("ExposureScrubberView must keep A detent, 12% snap, 120ms settle, CLOCK_TICK, LN2",
+            scrubber.contains("AUTO_STOP_VALUE") &&
+                scrubber.contains("0.12f") &&
+                scrubber.contains("120L") &&
+                scrubber.contains("CLOCK_TICK") &&
+                scrubber.contains("LN2"))
+        assertTrue("CameraController must expose 4-mode exposure API",
+            camera.contains("fun isFullAutoExposure()") &&
+                camera.contains("fun isFullManualExposure()") &&
+                camera.contains("fun isSemiAutoExposure()") &&
+                camera.contains("fun updateSceneLuma("))
+
+        // Material3 accent overrides + displayCutout insets in phosLit.
+        for (attr in listOf("colorSecondary", "colorControlActivated", "colorControlHighlight")) {
+            assertTrue("phosLit theme missing $attr override", theme.contains("name=\"$attr\""))
+        }
+        assertTrue("phosLit must apply displayCutout() insets",
+            main.contains("WindowInsetsCompat.Type.displayCutout()"))
+
+        // reelLit NaN guard and edge-to-edge parity.
+        assertTrue("reelLit must guard numeric pill parsing with isFinite()",
+            reelMain.contains("parsed.isFinite()"))
+        assertTrue("reelLit must call enableEdgeToEdge()",
+            reelMain.contains("enableEdgeToEdge()"))
+    }
+
+    @Test
+    fun filmPrintParityAndCrossAppPresetInterop() {
+        val renderer = src("app/src/main/java/com/phoslit/app/gl/LutRenderer.kt")
+        val reelRenderer = File("../reelLit/src/main/java/com/reellits/app/gl/CinemaRenderer.kt")
+            .readText().replace("\r\n", "\n")
+
+        // 1) Shared HSL band centers, Stage 2B tanh, Stage 6B highlight guard, TPDF dither.
+        val centers = "float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 275.0, 315.0)"
+        assertTrue("phosLit HSL centers must match reelLit", renderer.contains(centers))
+        assertTrue("reelLit HSL centers must stay locked", reelRenderer.contains(centers))
+        assertTrue("phosLit Stage 2B tanh shoulder", renderer.contains("knee + headroom * tanh(u)"))
+        assertTrue("reelLit Stage 2B tanh shoulder", reelRenderer.contains("knee + headroom * tanh(u)"))
+        val hiGuard = "1.0 - smoothstep(0.72, 0.96, maxC)"
+        assertTrue("phosLit colorDensity highlight guard", renderer.contains(hiGuard))
+        assertTrue("reelLit colorDensity highlight guard", reelRenderer.contains(hiGuard))
+        assertTrue("phosLit 1-LSB TPDF dither", renderer.contains("printHash21"))
+        assertTrue("reelLit 1-LSB TPDF dither", reelRenderer.contains("printHash21"))
+        assertTrue("reelLit uCalib sat uniforms wired",
+            reelRenderer.contains("uCalib[1]") &&
+                reelRenderer.contains("uCalib[3]") &&
+                reelRenderer.contains("uCalib[5]"))
+
+        // 2) HK 1986 Print present in phosLit built-in catalog.
+        assertTrue("HK 1986 Print must be seeded in phosLit",
+            com.phoslit.app.templates.TemplateStore.BuiltinPresets.all()
+                .any { it.name == "HK 1986 Print" })
+
+        // 3) Cross-app import: reelLit JSON -> phosLit PresetArchive (ignoring motion keys).
+        val reelJson = """
+            {
+              "schemaVersion": 1,
+              "app": "reelLit",
+              "name": "HK 1986 Print",
+              "iconKey": "prism",
+              "accentHex": "#FF6B35",
+              "lutId": "matinee_35",
+              "intensity": 0.78,
+              "contrast": 0.14,
+              "saturation": 0.0,
+              "grainSize": 0.36,
+              "colorDensity": 0.45,
+              "grainSoftness": 0.55,
+              "grainColor": 0.35,
+              "shadowHue": 200.0,
+              "shadowSat": 0.19,
+              "highlightHue": 42.0,
+              "highlightSat": 0.10,
+              "hslBands": [{"h":0.1,"s":0.2,"l":-0.1}],
+              "lumaCurve": [[0.0,0.0],[0.5,0.55],[1.0,1.0]],
+              "motion": {"gateWeave": 0.35, "flicker": 0.30, "aspectGate": "REEL_4_3"}
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val imported = PresetArchive.importFromStream(ByteArrayInputStream(reelJson), QaLutStore())
+        assertEquals("builtin:matinee_35", imported.lutFileName)
+        assertEquals(0.45f, imported.colorDensity, 1e-4f)
+        assertEquals(0.55f, imported.grainSoftness, 1e-4f)
+        assertEquals(0.35f, imported.grainColor, 1e-4f)
+        assertEquals(1.077f, imported.contrast, 1e-3f)
+        assertEquals(1.0f, imported.saturation, 1e-4f)
+        assertEquals(0.72f, imported.grainSize, 1e-4f)
+        assertEquals(200f, imported.splitShadowHue, 1e-3f)
+        assertEquals(0.19f, imported.splitShadowSat, 1e-4f)
+        assertEquals(0.1f, imported.hslHue[0], 1e-4f)
+        assertEquals(0.2f, imported.hslSat[0], 1e-4f)
+        assertEquals(-0.1f, imported.hslLum[0], 1e-4f)
+
+        // 4) ColorDensity protects bright white clouds while deepening mid-saturated blue.
+        val quiet = LookParams(grain = 0f, halation = 0f, vignette = 0f)
+        val blue = floatArrayOf(0.20f, 0.40f, 0.78f)
+        val blueOut = FilmMath.render(blue, quiet.copy(colorDensity = 0.8f), null, floatArrayOf(0.5f, 0.5f), 1.37f)
+        assertTrue("colorDensity must deepen blue (${FilmMath.luma(blueOut)} vs ${FilmMath.luma(blue)})",
+            FilmMath.luma(blueOut) < FilmMath.luma(blue) - 0.03f)
+        val cloud = floatArrayOf(0.97f, 0.97f, 0.98f)
+        val cloudOut = FilmMath.render(cloud, quiet.copy(colorDensity = 1.0f), null, floatArrayOf(0.5f, 0.5f), 1.37f)
+        assertEquals("bright cloud must stay guarded", cloud[0], cloudOut[0], 1e-3f)
     }
 
     // ============================================== 6. release, manifest, updater
@@ -554,6 +672,69 @@ class PhosLitQaSuiteTest {
             updater.contains("canRequestPackageInstalls()"))
         assertTrue("APK target must be the FileProvider-backed updates cache",
             updater.contains("File(context.cacheDir, \"updates\""))
+    }
+
+    @Test
+    fun focusReticleBlurToSharpAndCamera2AfParity() {
+        val phosReticle = src("app/src/main/java/com/phoslit/app/ui/views/FocusReticleView.kt")
+        val phosCamera = src("app/src/main/java/com/phoslit/app/camera/CameraController.kt")
+        val phosBaker = src("app/src/main/java/com/phoslit/app/gl/OffscreenFilmBaker.kt")
+
+        val cwd = java.io.File(System.getProperty("user.dir") ?: ".")
+        val reelSrcDir = listOf(
+            java.io.File(cwd, "reelLit/src"),
+            java.io.File(cwd.parentFile, "reelLit/src"),
+            java.io.File(cwd.parentFile?.parentFile, "reelLit/app/src")
+        ).firstOrNull { it.isDirectory }
+        if (cwd.name == "phosLit") {
+            assertTrue("reelLit module directory must exist in monorepo", reelSrcDir != null)
+        }
+
+        val reticleTargets = mutableListOf("phosLit" to phosReticle)
+        val cameraTargets = mutableListOf("phosLit" to phosCamera)
+        if (reelSrcDir != null) {
+            reticleTargets += "reelLit" to java.io.File(reelSrcDir, "main/java/com/reellits/app/ui/views/FocusReticleView.kt").readText()
+            cameraTargets += "reelLit" to java.io.File(reelSrcDir, "main/java/com/reellits/app/camera/CinemaCameraController.kt").readText()
+            val reelRecorder = java.io.File(reelSrcDir, "main/java/com/reellits/app/video/FilmVideoRecorder.kt").readText()
+            assertTrue("FilmVideoRecorder must not reference FocusReticleView",
+                !reelRecorder.contains("FocusReticleView"))
+        }
+
+        for ((label, code) in reticleTargets) {
+            assertTrue("$label FocusReticleView must use RenderEffect.createBlurEffect",
+                code.contains("RenderEffect.createBlurEffect"))
+            assertTrue("$label FocusReticleView must use Shader.TileMode.CLAMP",
+                code.contains("Shader.TileMode.CLAMP"))
+            assertTrue("$label FocusReticleView must clear blur with setRenderEffect(null)",
+                code.contains("setRenderEffect(null)"))
+            assertTrue("$label FocusReticleView must use 88dp bounds / 56dp box / 16dp padding",
+                code.contains("VIEW_SIZE_DP = 88f") &&
+                    code.contains("BOX_SIZE_DP = 56f") &&
+                    code.contains("PADDING_DP = 16f"))
+            assertTrue("$label FocusReticleView must settle in 140ms with 1500ms safety timeout",
+                code.contains("SNAP_DURATION_MS = 140L") &&
+                    code.contains("SAFETY_TIMEOUT_MS = 1500L"))
+            assertTrue("$label FocusReticleView must trigger CLOCK_TICK haptic",
+                code.contains("HapticFeedbackConstants.CLOCK_TICK"))
+        }
+
+        for ((label, code) in cameraTargets) {
+            assertTrue("$label controller must read CONTROL_AF_STATE",
+                code.contains("CaptureResult.CONTROL_AF_STATE"))
+            assertTrue("$label controller must check scanning AF states",
+                code.contains("CONTROL_AF_STATE_ACTIVE_SCAN") &&
+                    code.contains("CONTROL_AF_STATE_PASSIVE_SCAN"))
+            assertTrue("$label controller must check focused AF states",
+                code.contains("CONTROL_AF_STATE_FOCUSED_LOCKED") &&
+                    code.contains("CONTROL_AF_STATE_PASSIVE_FOCUSED"))
+            assertTrue("$label controller must emit onAfStateChanged",
+                code.contains("onAfStateChanged"))
+            assertTrue("$label controller must trigger AF via single session.capture(",
+                code.contains("session.capture("))
+        }
+
+        assertTrue("OffscreenFilmBaker must not reference FocusReticleView",
+            !phosBaker.contains("FocusReticleView"))
     }
 
     // ------------------------------------------------------------------ utils

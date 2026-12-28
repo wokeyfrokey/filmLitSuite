@@ -109,7 +109,11 @@ data class LookParams(
     val halationContrast: Float = 0.0f,
     val paperDmaxTint: Float = 0.0f,
     val cornerSoftness: Float = 0.0f,
-    val pushPull: Float = 0.0f
+    val pushPull: Float = 0.0f,
+    // Film-print upgrades carried over from reelLit (0 = untouched legacy path).
+    val colorDensity: Float = 0.0f,
+    val grainSoftness: Float = 0.0f,
+    val grainColor: Float = 0.0f
 ) {
     /** Hard clamp of every field to its documented safe range before it reaches the GPU or disk. */
     fun clamped(): LookParams = copy(
@@ -155,7 +159,10 @@ data class LookParams(
         halationContrast = halationContrast.nanOr(0f).coerceIn(0f, 1f),
         paperDmaxTint = paperDmaxTint.nanOr(0f).coerceIn(0f, 1f),
         cornerSoftness = cornerSoftness.nanOr(0f).coerceIn(0f, 1f),
-        pushPull = pushPull.nanOr(0f).coerceIn(-2f, 2f)
+        pushPull = pushPull.nanOr(0f).coerceIn(-2f, 2f),
+        colorDensity = colorDensity.nanOr(0f).coerceIn(0f, 1f),
+        grainSoftness = grainSoftness.nanOr(0f).coerceIn(0f, 1f),
+        grainColor = grainColor.nanOr(0f).coerceIn(0f, 1f)
     )
 
     /** True while every channel curve is the straight diagonal (GL branch skipped). */

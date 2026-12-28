@@ -108,6 +108,15 @@ class GlesViewfinder(context: Context) : ViewfinderRenderer {
         renderer.onHistogramFrame = listener
     }
 
+    override fun setRawMeteringEnabled(enabled: Boolean) {
+        renderer.rawMeteringEnabled = enabled
+        if (enabled) glView.requestRender()
+    }
+
+    override fun setRawSceneLumaListener(listener: ((Float) -> Unit)?) {
+        renderer.onRawSceneLuma = listener
+    }
+
     override fun onResume() {
         glView.onResume()
         glView.requestRender()

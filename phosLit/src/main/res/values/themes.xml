@@ -6,6 +6,15 @@
         <item name="colorSurface">@color/phos_surface</item>
         <item name="colorPrimary">@color/phos_accent_amber</item>
         <item name="colorOnPrimary">@color/phos_black</item>
+        <item name="colorPrimaryContainer">@color/phos_surface_elevated</item>
+        <item name="colorSecondary">@color/phos_accent_amber</item>
+        <item name="colorSecondaryContainer">@color/phos_surface_elevated</item>
+        <item name="colorAccent">@color/phos_accent_amber</item>
+        <item name="colorControlActivated">@color/phos_accent_amber</item>
+        <item name="colorControlHighlight">#33FF9F0A</item>
+        <item name="android:colorControlActivated">@color/phos_accent_amber</item>
+        <item name="android:colorControlHighlight">#33FF9F0A</item>
+        <item name="android:textColorHighlight">#4DFF9F0A</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>

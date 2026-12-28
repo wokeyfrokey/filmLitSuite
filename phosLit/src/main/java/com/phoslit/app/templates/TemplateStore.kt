@@ -73,7 +73,10 @@ data class FilmTemplate(
     val halationContrast: Float = 0.0f,
     val paperDmaxTint: Float = 0.0f,
     val cornerSoftness: Float = 0.0f,
-    val pushPull: Float = 0.0f
+    val pushPull: Float = 0.0f,
+    val colorDensity: Float = 0.0f,
+    val grainSoftness: Float = 0.0f,
+    val grainColor: Float = 0.0f
 ) {
     /** True while every grading-suite field sits at its neutral value. */
     fun isGradingNeutral(): Boolean =
@@ -130,7 +133,10 @@ data class FilmTemplate(
         halationContrast = halationContrast,
         paperDmaxTint = paperDmaxTint,
         cornerSoftness = cornerSoftness,
-        pushPull = pushPull
+        pushPull = pushPull,
+        colorDensity = colorDensity,
+        grainSoftness = grainSoftness,
+        grainColor = grainColor
     ).clamped()
 }
 
@@ -206,7 +212,10 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                         halationContrast = obj.optDouble("halationContrast", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
                         paperDmaxTint = obj.optDouble("paperDmaxTint", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
                         cornerSoftness = obj.optDouble("cornerSoftness", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
-                        pushPull = obj.optDouble("pushPull", 0.0).toFloat().nanOr(0.0f).coerceIn(-2f, 2f)
+                        pushPull = obj.optDouble("pushPull", 0.0).toFloat().nanOr(0.0f).coerceIn(-2f, 2f),
+                        colorDensity = obj.optDouble("colorDensity", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        grainSoftness = obj.optDouble("grainSoftness", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        grainColor = obj.optDouble("grainColor", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f)
                     )
                 )
             }
@@ -316,6 +325,9 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                     put("paperDmaxTint", t.paperDmaxTint.toDouble())
                     put("cornerSoftness", t.cornerSoftness.toDouble())
                     put("pushPull", t.pushPull.toDouble())
+                    put("colorDensity", t.colorDensity.toDouble())
+                    put("grainSoftness", t.grainSoftness.toDouble())
+                    put("grainColor", t.grainColor.toDouble())
                 }
             )
         }
@@ -717,6 +729,37 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
             colorGrain = 0.35f,
             fade = 0.05f,
             vignette = 0.22f
+        ),
+
+        // ---- Film-print tangibility stock carried over from reelLit ----
+        FilmTemplate(
+            id = "preset_hk_1986_print",
+            name = "HK 1986 Print",
+            iconKey = PresetIcon.PRISM.key,
+            accentHex = "#FF6B35",
+            lutFileName = "builtin:matinee_35",
+            intensity = 0.78f,
+            warmth = -0.03f,
+            contrast = 1.14f,
+            clarity = 0.12f,
+            blacks = -0.08f,
+            highlightRolloff = 0.44f,
+            colorDensity = 0.45f,
+            vibrance = 0.08f,
+            lensSoftness = 0.16f,
+            chromaAberration = 0.10f,
+            halation = 0.34f,
+            bloom = 0.14f,
+            splitShadowHue = 200f,
+            splitShadowSat = 0.19f,
+            splitHighlightHue = 42f,
+            splitHighlightSat = 0.10f,
+            grain = 0.32f,
+            grainSize = 0.85f,
+            grainSoftness = 0.55f,
+            grainColor = 0.35f,
+            fade = 0.10f,
+            vignette = 0.24f
         )
     )
     }
@@ -728,9 +771,8 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
         private const val KEY_TEMPLATES_JSON = "templates_json"
         // v4: re-runs the one-time append so migrated installs receive the
         // Storybook Pastel Cinema pack (user presets are never touched).
-        private const val KEY_BUILTIN_PACK_MIGRATED = "builtin_pack_migrated_v4"
-        // v5: rewrites curated presets with the print black-floor split and the
-        // distinctness retune (user-created preset ids are still never touched).
-        private const val KEY_BUILTIN_RECIPES_REFRESHED = "builtin_recipes_refresh_v5"
+        private const val KEY_BUILTIN_PACK_MIGRATED = "builtin_pack_migrated_v5"
+        // v6: adds HK 1986 Print and refreshes curated built-in recipes (user presets untouched).
+        private const val KEY_BUILTIN_RECIPES_REFRESHED = "builtin_recipes_refresh_v6"
     }
 }

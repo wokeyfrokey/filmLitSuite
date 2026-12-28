@@ -140,6 +140,9 @@ class OffscreenFilmBaker {
     private var compositePaperDmaxLoc = -1
     private var compositeCornerSoftnessLoc = -1
     private var compositePushPullLoc = -1
+    private var compositeColorDensityLoc = -1
+    private var compositeGrainSoftnessLoc = -1
+    private var compositeGrainColorLoc = -1
 
     // Scratch staging for the 8-band HSL vec3 uniform array (bake thread only).
     private val hslUniform = FloatArray(24)
@@ -503,6 +506,9 @@ class OffscreenFilmBaker {
         compositePaperDmaxLoc = GLES30.glGetUniformLocation(compositeProgram, "uPaperDmaxTint")
         compositeCornerSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uCornerSoftness")
         compositePushPullLoc = GLES30.glGetUniformLocation(compositeProgram, "uPushPull")
+        compositeColorDensityLoc = GLES30.glGetUniformLocation(compositeProgram, "uColorDensity")
+        compositeGrainSoftnessLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainSoftness")
+        compositeGrainColorLoc = GLES30.glGetUniformLocation(compositeProgram, "uGrainColor")
 
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -734,7 +740,7 @@ class OffscreenFilmBaker {
                 GLES30.glUniform1f(compositeGrainLoc, look.grain.coerceIn(0f, 0.4f))
                 GLES30.glUniform1f(compositeHalationLoc, look.halation.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeVignetteLoc, look.vignette.coerceIn(0f, 1f))
-                GLES30.glUniform1f(compositeTimeLoc, timeSeedSec)
+                GLES30.glUniform1f(compositeTimeLoc, if (timeSeedSec == 0f) 1.37f else timeSeedSec)
                 GLES30.glUniform1f(compositeExposureEvLoc, look.exposureEv.coerceIn(-2f, 2f))
                 GLES30.glUniform1f(compositeBrightnessLoc, look.brightness.coerceIn(-0.5f, 0.5f))
                 GLES30.glUniform1f(compositeContrastLoc, look.contrast.coerceIn(0.5f, 1.5f))
@@ -780,6 +786,9 @@ class OffscreenFilmBaker {
                 GLES30.glUniform1f(compositePaperDmaxLoc, look.paperDmaxTint.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeCornerSoftnessLoc, look.cornerSoftness.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositePushPullLoc, look.pushPull.coerceIn(-2f, 2f))
+                GLES30.glUniform1f(compositeColorDensityLoc, look.colorDensity.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeGrainSoftnessLoc, look.grainSoftness.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeGrainColorLoc, look.grainColor.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeBypassLoc, 0f)
                 // The DaVinci split wipe is a viewfinder-only comparison tool:
                 // exports (and carousel scene bakes) always render the full frame.

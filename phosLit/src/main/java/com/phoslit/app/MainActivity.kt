@@ -73,6 +73,7 @@ import com.phoslit.app.templates.PresetArchive
 import com.phoslit.app.templates.PresetIcon
 import com.phoslit.app.templates.TemplateStore
 import com.phoslit.app.ui.MotionSpec
+import com.phoslit.app.ui.views.ExposureScrubberView
 import com.phoslit.app.updater.GitHubUpdater
 import com.phoslit.app.updater.UpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +101,15 @@ class MainActivity : AppCompatActivity() {
     private var activeTemplate: FilmTemplate? = null
     private var draftTemplate: FilmTemplate? = null
     private var isEditorOpen: Boolean = false
+    private val undoStack = ArrayDeque<FilmTemplate>()
+    private val redoStack = ArrayDeque<FilmTemplate>()
+
+    private enum class ScrubberMode { EV, ISO, SS }
+    private var scrubberMode = ScrubberMode.EV
+    private val pillTapTimes = LongArray(4)
+    private var autoPillManual: Boolean? = null
+    private var lastLiveIso = 100
+    private var lastLiveShutterNs = 1_000_000_000L / 60L
 
     /** Accordion state for the per-parameter info drawers: one row open at a time. */
     private var openParamDrawer: LinearLayout? = null
@@ -150,6 +160,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Tap-to-focus reticle overlay on the live page (viewfinder-only chrome). */
     private var focusReticle: com.phoslit.app.ui.views.FocusReticleView? = null
+    private var afLockBadge: TextView? = null
+    private var afLocked: Boolean = false
 
     /** Open mini-gallery dialog, tracked so a completed delete can close it. */
     private var galleryDialog: Dialog? = null
@@ -176,6 +188,10 @@ class MainActivity : AppCompatActivity() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                     requestViewfinderFocus(e)
                     return true
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    requestViewfinderAfLock(e)
                 }
             }
         )
@@ -279,10 +295,27 @@ class MainActivity : AppCompatActivity() {
             },
             onTelemetryUpdated = { iso, exposureNs ->
                 runOnUiThread {
+                    if (iso != null) lastLiveIso = iso
+                    if (exposureNs != null) lastLiveShutterNs = exposureNs
+                    when (scrubberMode) {
+                        ScrubberMode.ISO -> binding.exposureScrubber.setAutoHandoffValue(lastLiveIso.toLong())
+                        ScrubberMode.SS -> binding.exposureScrubber.setAutoHandoffValue(shutterDenom(lastLiveShutterNs))
+                        ScrubberMode.EV -> Unit
+                    }
                     binding.tvTelemetryInfo.text = formatTelemetry(iso, exposureNs)
+                    updateScrubberReadout()
                 }
+            },
+            onCameraCharacteristicsReady = {
+                runOnUiThread { configureScrubberForMode() }
+            },
+            onAfStateChanged = { isFocused, isScanning ->
+                runOnUiThread { focusReticle?.onAfStateChanged(isFocused, isScanning) }
             }
         )
+        viewfinder.setRawSceneLumaListener { luma ->
+            cameraController.updateSceneLuma(luma)
+        }
 
         setupViewfinder()
         setupTelemetryBar()
@@ -325,6 +358,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        clearAfLockOverlay()
         cameraController.close()
         viewfinder.onPause()
         super.onPause()
@@ -343,7 +377,9 @@ class MainActivity : AppCompatActivity() {
         val initialTopPadding = binding.topTelemetryBar.paddingTop
         val initialBottomPadding = binding.thumbDeckContainer.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             binding.topTelemetryBar.updatePadding(top = initialTopPadding + bars.top)
             binding.thumbDeckContainer.updatePadding(bottom = initialBottomPadding + bars.bottom)
             insets
@@ -354,6 +390,7 @@ class MainActivity : AppCompatActivity() {
         // Page 0 of the preview carousel hosts the live GL viewfinder; pages
         // 1..3 grade res/raw reference scenes through the export shader path.
         val livePage = FrameLayout(this).apply {
+            clipChildren = false
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -367,15 +404,33 @@ class MainActivity : AppCompatActivity() {
             )
             // Focus reticle sits above the GL surface: pure overlay chrome,
             // never clickable, never part of any baked output.
+            val density = resources.displayMetrics.density
+            val reticleSizePx = (com.phoslit.app.ui.views.FocusReticleView.VIEW_SIZE_DP * density).roundToInt()
             focusReticle = com.phoslit.app.ui.views.FocusReticleView(context).also {
-                addView(
-                    it,
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
+                addView(it, FrameLayout.LayoutParams(reticleSizePx, reticleSizePx))
             }
+            // AF/AE LOCK pill: live-viewfinder-only overlay, never clickable.
+            afLockBadge = TextView(context).apply {
+                text = "AF/AE LOCK"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                isClickable = false
+                isFocusable = false
+                visibility = View.GONE
+                setTextColor(ContextCompat.getColor(context, R.color.phos_accent_amber))
+                setBackgroundResource(R.drawable.bg_pill_active)
+                val padH = (12f * density).roundToInt()
+                val padV = (4f * density).roundToInt()
+                setPadding(padH, padV, padH, padV)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply {
+                    topMargin = (10f * density).roundToInt()
+                }
+            }.also { addView(it) }
         }
         carouselPages[0] = livePage
         setupPreviewPager()
@@ -884,6 +939,16 @@ class MainActivity : AppCompatActivity() {
             deleteActivePreset()
         }
 
+        binding.btnUndo.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            undoDraft()
+        }
+
+        binding.btnRedo.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            redoDraft()
+        }
+
         // ---- .phoslit self-contained preset export / import ----
         binding.btnExportPreset.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1129,6 +1194,24 @@ class MainActivity : AppCompatActivity() {
                 updateDraftLook { copy(saturation = value / 100f) }
             }
         }
+        binding.sliderColorDensity.addOnChangeListener { _, value, _ ->
+            binding.tvColorDensityValue.setText(value.roundToInt().toString())
+            if (!isUpdatingSlidersProgrammatically) {
+                updateDraftLook { copy(colorDensity = value / 100f) }
+            }
+        }
+        binding.sliderGrainSoftness.addOnChangeListener { _, value, _ ->
+            binding.tvGrainSoftnessValue.setText(value.roundToInt().toString())
+            if (!isUpdatingSlidersProgrammatically) {
+                updateDraftLook { copy(grainSoftness = value / 100f) }
+            }
+        }
+        binding.sliderGrainColor.addOnChangeListener { _, value, _ ->
+            binding.tvGrainColorValue.setText(value.roundToInt().toString())
+            if (!isUpdatingSlidersProgrammatically) {
+                updateDraftLook { copy(grainColor = value / 100f) }
+            }
+        }
         binding.sliderClarity.addOnChangeListener { _, value, _ ->
             binding.tvClarityValue.setText(formatSignedInt(value))
             if (!isUpdatingSlidersProgrammatically) {
@@ -1179,6 +1262,9 @@ class MainActivity : AppCompatActivity() {
         binding.labelTint.setOnClickListener { resetSliderParam(binding.sliderTint, 0f) }
         binding.labelVibrance.setOnClickListener { resetSliderParam(binding.sliderVibrance, 0f) }
         binding.labelSaturation.setOnClickListener { resetSliderParam(binding.sliderSaturation, 100f) }
+        binding.labelColorDensity.setOnClickListener { resetSliderParam(binding.sliderColorDensity, 0f) }
+        binding.labelGrainSoftness.setOnClickListener { resetSliderParam(binding.sliderGrainSoftness, 0f) }
+        binding.labelGrainColor.setOnClickListener { resetSliderParam(binding.sliderGrainColor, 0f) }
         binding.labelClarity.setOnClickListener { resetSliderParam(binding.sliderClarity, 0f) }
         binding.labelDehaze.setOnClickListener { resetSliderParam(binding.sliderDehaze, 0f) }
         binding.labelSplitShadowHue.setOnClickListener { resetSliderParam(binding.sliderSplitShadowHue, 30f) }
@@ -1212,8 +1298,17 @@ class MainActivity : AppCompatActivity() {
             sliderChroma, sliderGrain, sliderGrainSize, sliderGrainClump,
             sliderColorGrain, sliderFade, sliderPaperDmax, sliderSoftness,
             sliderCornerSoftness, sliderRolloff, sliderLightLeak, sliderPushPull,
-            sliderVignette, sliderBlackFloor, sliderHalationContrast
-        ).forEach { attachParamInfo(it) }
+            sliderVignette, sliderBlackFloor, sliderHalationContrast,
+            sliderColorDensity, sliderGrainSoftness, sliderGrainColor
+        ).forEach { slider ->
+            attachParamInfo(slider)
+            slider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(s: Slider) {
+                    pushUndoSnapshot()
+                }
+                override fun onStopTrackingTouch(s: Slider) = Unit
+            })
+        }
     }
 
     /**
@@ -1415,6 +1510,9 @@ class MainActivity : AppCompatActivity() {
         bindEditablePill(tvTintValue, sliderTint, formatter = ::formatSignedInt)
         bindEditablePill(tvVibranceValue, sliderVibrance, formatter = ::formatSignedInt)
         bindEditablePill(tvSaturationValue, sliderSaturation, formatter = plain)
+        bindEditablePill(tvColorDensityValue, sliderColorDensity, formatter = plain)
+        bindEditablePill(tvGrainSoftnessValue, sliderGrainSoftness, formatter = plain)
+        bindEditablePill(tvGrainColorValue, sliderGrainColor, formatter = plain)
         bindEditablePill(tvClarityValue, sliderClarity, formatter = ::formatSignedInt)
         bindEditablePill(tvDehazeValue, sliderDehaze, formatter = ::formatSignedInt)
         bindEditablePill(tvSplitShadowHueValue, sliderSplitShadowHue, formatter = plain)
@@ -1457,6 +1555,7 @@ class MainActivity : AppCompatActivity() {
             // toFloatOrNull happily accepts "NaN" / "Infinity" text; a
             // non-finite pill value must never reach the slider or the draft.
             if (typed != null && typed.isFinite()) {
+                pushUndoSnapshot()
                 // Slider clamps to range and snaps to stepSize itself; its change
                 // listener then pushes the value to the draft look + viewfinder.
                 slider.value = typed
@@ -1486,6 +1585,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun resetToneParam(param: ToneParam) {
         binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        pushUndoSnapshot()
         when (param) {
             ToneParam.EXPOSURE -> binding.sliderExposure.value = 0f
             ToneParam.BRIGHTNESS -> binding.sliderBrightness.value = 0f
@@ -1512,6 +1612,7 @@ class MainActivity : AppCompatActivity() {
         neutral: Float
     ) {
         binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        pushUndoSnapshot()
         slider.value = neutral
         flashRowPill(slider)
     }
@@ -1666,6 +1767,7 @@ class MainActivity : AppCompatActivity() {
         binding.sliderTint.value = 0f
         binding.sliderVibrance.value = 0f
         binding.sliderSaturation.value = 100f
+        binding.sliderColorDensity.value = 0f
         binding.sliderSplitShadowHue.value = 30f
         binding.sliderSplitShadowSat.value = 0f
         binding.sliderSplitHighlightHue.value = 210f
@@ -1684,6 +1786,8 @@ class MainActivity : AppCompatActivity() {
         binding.sliderClarity.value = 0f
         binding.sliderGrain.value = 0f
         binding.sliderGrainSize.value = 100f
+        binding.sliderGrainSoftness.value = 0f
+        binding.sliderGrainColor.value = 0f
         binding.sliderGrainClump.value = 0f
         binding.sliderColorGrain.value = 0f
         binding.sliderFade.value = 0f
@@ -1887,68 +1991,251 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHardwareExposureControls() {
-        binding.btnEvDown.setOnClickListener { nudgeHardwareEv(-1) }
-        binding.btnEvUp.setOnClickListener { nudgeHardwareEv(+1) }
-        binding.btnEvValue.setOnClickListener {
-            // Tap to zero out hardware EV compensation.
-            binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            applyHardwareEv(0f)
+        binding.pillAuto.setOnClickListener {
+            exposurePillTap(0, it, single = { enterFullAutoExposure() }, double = { enterFullAutoExposure() })
         }
-        binding.btnManualLock.setOnClickListener {
-            binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val engaged = cameraController.toggleManualExposure()
-            if (!engaged && !cameraController.isManualExposureActive()) {
-                showStatusPill("No exposure solution yet to lock")
-            }
-            refreshHardwareExposureUi()
+        binding.pillEv.setOnClickListener {
+            exposurePillTap(
+                1, it,
+                single = { selectScrubberMode(ScrubberMode.EV) },
+                double = {
+                    cameraController.setEvCompensationSteps(0)
+                    configureScrubberForMode()
+                }
+            )
         }
-        refreshHardwareExposureUi()
+        binding.pillIso.setOnClickListener {
+            exposurePillTap(
+                2, it,
+                single = { selectScrubberMode(ScrubberMode.ISO) },
+                double = {
+                    selectScrubberMode(ScrubberMode.ISO)
+                    cameraController.setManualIso(100)
+                    binding.exposureScrubber.syncTo(100L)
+                    updateScrubberReadout()
+                }
+            )
+        }
+        binding.pillSs.setOnClickListener {
+            exposurePillTap(
+                3, it,
+                single = { selectScrubberMode(ScrubberMode.SS) },
+                double = {
+                    selectScrubberMode(ScrubberMode.SS)
+                    val targetDenom = 125L
+                    cameraController.setManualShutterNs(1_000_000_000L / targetDenom)
+                    binding.exposureScrubber.syncTo(targetDenom)
+                    updateScrubberReadout()
+                }
+            )
+        }
+        binding.exposureScrubber.onValueScrub = { value, _ -> applyScrubValue(value) }
+        binding.exposureScrubber.onScrubSettled = { value, _ -> applyScrubValue(value) }
+        configureScrubberForMode()
     }
 
-    private fun nudgeHardwareEv(direction: Int) {
-        binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        val current = cameraController.currentExposureEv()
-        val (minEv, maxEv) = cameraController.exposureEvRange()
-        if (minEv == 0f && maxEv == 0f) {
-            showStatusPill("Camera has no EV compensation range")
+    private fun exposurePillTap(index: Int, view: View, single: () -> Unit, double: () -> Unit) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = pillTapTimes[index]
+        if (prev != 0L && now - prev < DOUBLE_TAP_SLOP_MS) {
+            pillTapTimes[index] = 0L
+            double()
+        } else {
+            pillTapTimes[index] = now
+            single()
+        }
+    }
+
+    private fun enterFullAutoExposure() {
+        cameraController.enterFullAuto()
+        scrubberMode = ScrubberMode.EV
+        configureScrubberForMode()
+    }
+
+    private fun selectScrubberMode(mode: ScrubberMode) {
+        if (mode == ScrubberMode.EV && cameraController.isFullManualExposure()) {
+            enterFullAutoExposure()
             return
         }
-        // Quantize to the sensor's own step by nudging one index unit at a time.
-        val stepEv = if (current != 0f) {
-            // Reuse the applied quantized magnitude; fall back to 1/3 EV for the first move.
-            1f / 3f
-        } else 1f / 3f
-        val target = (current + direction * stepEv).coerceIn(minEv, maxEv)
-        applyHardwareEv(target)
+        scrubberMode = mode
+        configureScrubberForMode()
     }
 
-    private fun applyHardwareEv(targetEv: Float) {
-        cameraController.setExposureEv(targetEv)
-        refreshHardwareExposureUi()
+    private fun applyScrubValue(value: Long) {
+        when (scrubberMode) {
+            ScrubberMode.EV -> {
+                cameraController.setEvCompensationSteps(value.toInt())
+            }
+            ScrubberMode.ISO -> {
+                if (value == ExposureScrubberView.AUTO_STOP_VALUE) {
+                    cameraController.setManualIso(null)
+                } else {
+                    cameraController.setManualIso(value.coerceAtLeast(1L).toInt())
+                }
+            }
+            ScrubberMode.SS -> {
+                if (value == ExposureScrubberView.AUTO_STOP_VALUE) {
+                    cameraController.setManualShutterNs(null)
+                } else {
+                    val expNs = (1_000_000_000L / value.coerceAtLeast(1L)).coerceAtLeast(1L)
+                    cameraController.setManualShutterNs(expNs)
+                }
+            }
+        }
+        updateScrubberReadout()
+    }
+
+    private fun configureScrubberForMode() {
+        when (scrubberMode) {
+            ScrubberMode.EV -> {
+                val range = cameraController.getEvRange()
+                val step = cameraController.getEvStepSize().coerceAtLeast(0.1f)
+                val cap = (2f / step).roundToInt().coerceAtLeast(1)
+                val lo = maxOf(range.lower, -cap)
+                val hi = minOf(range.upper, cap)
+                binding.exposureScrubber.setStops(
+                    values = LongArray(hi - lo + 1) { (lo + it).toLong() },
+                    logSpaced = false,
+                    current = cameraController.currentEvSteps().coerceIn(lo, hi).toLong(),
+                    default = 0L,
+                    amber = null,
+                    autoDetent = false,
+                    tickLabelFor = { evTickLabel(it, step) }
+                )
+            }
+            ScrubberMode.ISO -> {
+                val isoRange = cameraController.getIsoRange()
+                val table = ISO_STOPS
+                    .filter { it in isoRange.lower..isoRange.upper }
+                    .ifEmpty { listOf(100, 200, 400) }
+                val curIso = cameraController.currentManualIso()?.toLong()
+                    ?: ExposureScrubberView.AUTO_STOP_VALUE
+                binding.exposureScrubber.setAutoHandoffValue(cameraController.cachedAutoIso().toLong())
+                binding.exposureScrubber.setStops(
+                    values = table.map { it.toLong() }.toLongArray(),
+                    logSpaced = true,
+                    current = curIso,
+                    default = 100L,
+                    amber = cameraController.currentManualIso()?.toLong(),
+                    autoDetent = true,
+                    tickLabelFor = { it.toString() }
+                )
+            }
+            ScrubberMode.SS -> {
+                val expRange = cameraController.getExposureRange()
+                val table = SHUTTER_DENOMS
+                    .filter {
+                        val ns = 1_000_000_000L / it
+                        ns in expRange.lower..expRange.upper
+                    }
+                    .ifEmpty { listOf(30L, 60L, 125L) }
+                val manualSs = cameraController.currentManualShutterNs()
+                val curSs = if (manualSs == null) {
+                    ExposureScrubberView.AUTO_STOP_VALUE
+                } else {
+                    shutterDenom(manualSs)
+                }
+                binding.exposureScrubber.setAutoHandoffValue(
+                    shutterDenom(cameraController.cachedAutoExposureNs())
+                )
+                binding.exposureScrubber.setStops(
+                    values = table.toLongArray(),
+                    logSpaced = true,
+                    current = curSs,
+                    default = 125L,
+                    amber = manualSs?.let { shutterDenom(it) },
+                    autoDetent = true,
+                    tickLabelFor = { it.toString() }
+                )
+            }
+        }
+        updateScrubberReadout()
+    }
+
+    private fun shutterDenom(expNs: Long): Long =
+        kotlin.math.round(1_000_000_000.0 / expNs.coerceAtLeast(1L)).toLong().coerceAtLeast(1L)
+
+    private fun evTickLabel(steps: Long, step: Float): String {
+        val v = steps * step
+        return when {
+            kotlin.math.abs(v) < 0.05f -> "0"
+            kotlin.math.abs(v - kotlin.math.round(v)) < 0.05f -> kotlin.math.round(v).toInt().toString()
+            v > 0 -> String.format(Locale.US, "+%.1f", v)
+            else -> String.format(Locale.US, "%.1f", v)
+        }
+    }
+
+    private fun styleExposurePills() {
+        val fullAuto = cameraController.isFullAutoExposure()
+        val fullManual = cameraController.isFullManualExposure()
+        val isoManual = cameraController.currentManualIso() != null
+        val ssManual = cameraController.currentManualShutterNs() != null
+        val evActive = !fullManual
+        viewfinder.setRawMeteringEnabled(cameraController.isSemiAutoExposure())
+
+        val amber = ContextCompat.getColor(this, R.color.phos_accent_amber)
+        val white = ContextCompat.getColor(this, R.color.phos_text_primary)
+        val muted = ContextCompat.getColor(this, R.color.phos_text_secondary)
+        val black = ContextCompat.getColor(this, R.color.phos_black)
+
+        if (autoPillManual != !fullAuto) {
+            autoPillManual = !fullAuto
+            binding.pillAuto.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 22f * resources.displayMetrics.density
+                setColor(
+                    if (fullAuto) amber
+                    else ContextCompat.getColor(this@MainActivity, R.color.phos_surface)
+                )
+            }
+            binding.pillAuto.setTextColor(if (fullAuto) black else muted)
+        }
+        binding.pillEv.alpha = if (evActive) 1f else 0.38f
+        binding.pillEv.setTextColor(
+            when {
+                !evActive -> muted
+                scrubberMode == ScrubberMode.EV -> amber
+                else -> white
+            }
+        )
+        binding.pillIso.setTextColor(
+            when {
+                scrubberMode == ScrubberMode.ISO -> amber
+                isoManual -> white
+                else -> muted
+            }
+        )
+        binding.pillSs.setTextColor(
+            when {
+                scrubberMode == ScrubberMode.SS -> amber
+                ssManual -> white
+                else -> muted
+            }
+        )
+    }
+
+    private fun updateScrubberReadout() {
+        val evVal = cameraController.currentEvSteps() * cameraController.getEvStepSize()
+        val evLabel = String.format(Locale.US, "EV %+.1f", evVal)
+        val manualIso = cameraController.currentManualIso()
+        val isoLabel = if (manualIso == null) "ISO A · $lastLiveIso" else "ISO $manualIso"
+        val manualSs = cameraController.currentManualShutterNs()
+        val ssDenom = shutterDenom(manualSs ?: lastLiveShutterNs)
+        val ssLabel = if (manualSs != null) "1/${ssDenom}s" else "SS A · 1/${ssDenom}s"
+
+        binding.pillEv.text = evLabel
+        binding.pillIso.text = isoLabel
+        binding.pillSs.text = ssLabel
+        binding.tvScrubberReadout.text = when (scrubberMode) {
+            ScrubberMode.EV -> evLabel
+            ScrubberMode.ISO -> isoLabel
+            ScrubberMode.SS -> ssLabel
+        }
+        styleExposurePills()
     }
 
     private fun refreshHardwareExposureUi() {
-        val appliedEv = cameraController.currentExposureEv()
-        binding.btnEvValue.text = formatSigned(appliedEv, 1, "EV")
-        val (minEv, maxEv) = cameraController.exposureEvRange()
-        val supported = !(minEv == 0f && maxEv == 0f)
-        binding.btnEvDown.isEnabled = supported
-        binding.btnEvUp.isEnabled = supported
-        binding.btnEvValue.alpha = if (supported) 1f else 0.4f
-        binding.btnEvDown.alpha = if (supported) 1f else 0.4f
-        binding.btnEvUp.alpha = if (supported) 1f else 0.4f
-
-        val manual = cameraController.isManualExposureActive()
-        binding.btnManualLock.text = if (manual) "MANUAL" else "AUTO"
-        binding.btnManualLock.setBackgroundResource(
-            if (manual) R.drawable.bg_pill_active else R.drawable.bg_pill_translucent
-        )
-        binding.btnManualLock.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (manual) R.color.phos_accent_amber else R.color.phos_text_secondary
-            )
-        )
+        configureScrubberForMode()
     }
 
     private fun formatSigned(value: Float, decimals: Int, suffix: String): String {
@@ -2028,10 +2315,60 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun pushUndoSnapshot() {
+        val current = draftTemplate ?: return
+        if (undoStack.lastOrNull() == current) return
+        if (undoStack.size >= 30) undoStack.removeFirst()
+        undoStack.addLast(current)
+        redoStack.clear()
+        updateUndoRedoUi()
+    }
+
+    private fun undoDraft() {
+        if (undoStack.isEmpty()) return
+        draftTemplate?.let { redoStack.addLast(it) }
+        val prev = undoStack.removeLast()
+        draftTemplate = prev
+        syncEditorUiFromTemplate(prev)
+        viewfinder.setLook(prev.toLookParams())
+        refreshScenePreviews()
+        updateUndoRedoUi()
+    }
+
+    private fun redoDraft() {
+        if (redoStack.isEmpty()) return
+        draftTemplate?.let { undoStack.addLast(it) }
+        val next = redoStack.removeLast()
+        draftTemplate = next
+        syncEditorUiFromTemplate(next)
+        viewfinder.setLook(next.toLookParams())
+        refreshScenePreviews()
+        updateUndoRedoUi()
+    }
+
+    private fun updateUndoRedoUi() {
+        binding.btnUndo.isEnabled = undoStack.isNotEmpty()
+        binding.btnUndo.alpha = if (undoStack.isNotEmpty()) 1f else 0.35f
+        binding.btnRedo.isEnabled = redoStack.isNotEmpty()
+        binding.btnRedo.alpha = if (redoStack.isNotEmpty()) 1f else 0.35f
+    }
+
     private fun openInlineEditor(template: FilmTemplate) {
         isEditorOpen = true
         draftTemplate = template
+        undoStack.clear()
+        redoStack.clear()
+        updateUndoRedoUi()
 
+        syncEditorUiFromTemplate(template)
+
+        // Reset to the TONE tab each time the editor opens.
+        selectEditorTab(0)
+
+        showDock(editor = true)
+    }
+
+    private fun syncEditorUiFromTemplate(template: FilmTemplate) {
         binding.btnEditorIcon.text = PresetIcon.fromKey(template.iconKey).glyph
         binding.etPresetName.setText(template.name)
         binding.tvEditorLutName.text =
@@ -2091,11 +2428,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvPushPullValue.setText(formatPushPull(binding.sliderPushPull.value))
         syncGradingUi(template)
         isUpdatingSlidersProgrammatically = false
-
-        // Reset to the TONE tab each time the editor opens.
-        selectEditorTab(0)
-
-        showDock(editor = true)
     }
 
     /** Push the template's grading-suite fields into the LUT-tab sub-segment UI. */
@@ -2109,11 +2441,17 @@ class MainActivity : AppCompatActivity() {
         binding.sliderTint.value = (t.tint * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
         binding.sliderVibrance.value = (t.vibrance * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
         binding.sliderSaturation.value = (t.saturation * 100f).roundToInt().toFloat().coerceIn(0f, 200f)
+        binding.sliderColorDensity.value = (t.colorDensity * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+        binding.sliderGrainSoftness.value = (t.grainSoftness * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+        binding.sliderGrainColor.value = (t.grainColor * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
         binding.sliderClarity.value = (t.clarity * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
         binding.sliderDehaze.value = (t.dehaze * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
         binding.tvTintValue.setText(formatSignedInt(binding.sliderTint.value))
         binding.tvVibranceValue.setText(formatSignedInt(binding.sliderVibrance.value))
         binding.tvSaturationValue.setText(binding.sliderSaturation.value.roundToInt().toString())
+        binding.tvColorDensityValue.setText(binding.sliderColorDensity.value.roundToInt().toString())
+        binding.tvGrainSoftnessValue.setText(binding.sliderGrainSoftness.value.roundToInt().toString())
+        binding.tvGrainColorValue.setText(binding.sliderGrainColor.value.roundToInt().toString())
         binding.tvClarityValue.setText(formatSignedInt(binding.sliderClarity.value))
         binding.tvDehazeValue.setText(formatSignedInt(binding.sliderDehaze.value))
         binding.sliderSplitShadowHue.value = t.splitShadowHue.roundToInt().toFloat().coerceIn(0f, 360f)
@@ -2228,29 +2566,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun duplicateActiveDraft() {
         val source = draftTemplate ?: activeTemplate ?: return
-        val copy = templateStore.createNewTemplate(templates.size).copy(
-            name = "${source.name} copy",
-            iconKey = source.iconKey,
-            lutFileName = source.lutFileName,
-            intensity = source.intensity,
-            grain = source.grain,
-            halation = source.halation,
-            vignette = source.vignette,
-            exposureEv = source.exposureEv,
-            brightness = source.brightness,
-            contrast = source.contrast,
-            highlights = source.highlights,
-            shadows = source.shadows,
-            warmth = source.warmth,
-            bloom = source.bloom,
-            chromaAberration = source.chromaAberration,
-            grainSize = source.grainSize,
-            fade = source.fade,
-            lensSoftness = source.lensSoftness,
-            highlightRolloff = source.highlightRolloff,
-            colorGrain = source.colorGrain,
-            lightLeak = source.lightLeak,
-            blackFloor = source.blackFloor
+        val copy = source.copy(
+            id = templateStore.createNewTemplate(templates.size).id,
+            name = "${source.name} copy"
         )
         templates = templateStore.upsertTemplate(copy)
         draftTemplate = copy
@@ -2303,6 +2621,9 @@ class MainActivity : AppCompatActivity() {
     private fun closeInlineEditor(discardChanges: Boolean) {
         isEditorOpen = false
         draftTemplate = null
+        undoStack.clear()
+        redoStack.clear()
+        updateUndoRedoUi()
         cancelBypassHold()
         exitBeforeAfter()
         bypassHoldSlot = null
@@ -2555,10 +2876,37 @@ class MainActivity : AppCompatActivity() {
         ) {
             return
         }
+        if (afLocked) {
+            afLocked = false
+            afLockBadge?.visibility = View.GONE
+        }
         cameraController.focusAt(x / page.width, y / page.height)
-        focusReticle?.showAt(x, y)
+        focusReticle?.showSeekingAt(x, y, locked = false)
         page.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         showStatusPill("Focus: ${"%d%%".format((x / page.width * 100).toInt())}, ${"%d%%".format((y / page.height * 100).toInt())}")
+    }
+
+    private fun requestViewfinderAfLock(event: MotionEvent) {
+        if (isEditorOpen || gestureMultiPointer || beforeAfterBypass || splitDragging) return
+        if (android.os.SystemClock.uptimeMillis() - lastBypassExitMs < 400L) return
+        val page = carouselPages[0] ?: return
+        if (page.width == 0 || page.height == 0) return
+        val pageLoc = IntArray(2)
+        page.getLocationOnScreen(pageLoc)
+        val x = event.rawX - pageLoc[0]
+        val y = event.rawY - pageLoc[1]
+        if (x < 0f || y < 0f || x >= page.width || y >= page.height) return
+        afLocked = true
+        afLockBadge?.visibility = View.VISIBLE
+        cameraController.setAeAfLocked(true, x / page.width, y / page.height)
+        focusReticle?.showSeekingAt(x, y, locked = true)
+        page.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun clearAfLockOverlay() {
+        afLocked = false
+        afLockBadge?.visibility = View.GONE
+        focusReticle?.dismiss()
     }
 
     /** True when a (visible) view's on-screen rect contains the raw point. */
@@ -2605,6 +2953,12 @@ class MainActivity : AppCompatActivity() {
         const val SETTINGS_PREFS = "phoslit_settings"
         const val KEY_CAPTURE_MODE = "capture_mode"
         const val KEY_ASPECT_RATIO = "aspect_ratio"
+        const val DOUBLE_TAP_SLOP_MS = 340L
+        val SHUTTER_DENOMS = listOf(15L, 24L, 30L, 48L, 50L, 60L, 100L, 125L, 250L, 500L, 1000L, 2000L, 4000L)
+        val ISO_STOPS = listOf(
+            50, 64, 80, 100, 125, 160, 200, 250, 320, 400,
+            500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 6400
+        )
     }
 
     private fun hasCameraPermission(): Boolean =
@@ -2683,6 +3037,7 @@ class MainActivity : AppCompatActivity() {
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     selectedZoomIndex = index
                     selectedCameraId = step.cameraId
+                    clearAfLockOverlay()
                     renderLensSwitcherPills()
                     openSelectedCameraIfReady()
                 }

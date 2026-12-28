@@ -446,84 +446,112 @@
             android:orientation="vertical"
             android:visibility="visible">
 
-            <!-- Hardware Exposure Row: drives the physical sensor (EV comp + manual ISO/shutter lock) -->
+            <!-- Hardware Exposure Stack: 4-pill strip [AUTO][EV][ISO][SS] + log2 ExposureScrubberView -->
             <LinearLayout
                 android:id="@+id/hardwareExposureRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginBottom="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/btnEvDown"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_pill_translucent"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="monospace"
-                    android:fontFeatureSettings="tnum"
-                    android:gravity="center"
-                    android:text="EV−"
-                    android:textColor="@color/phos_text_primary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnEvValue"
+                    android:id="@+id/tvScrubberReadout"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginHorizontal="6dp"
-                    android:background="@drawable/bg_pill_translucent"
-                    android:clickable="true"
-                    android:focusable="true"
+                    android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:fontFeatureSettings="tnum"
-                    android:gravity="center"
-                    android:minWidth="72dp"
-                    android:paddingHorizontal="8dp"
                     android:text="EV +0.0"
-                    android:textColor="@color/phos_text_primary"
-                    android:textSize="10sp"
+                    android:textColor="@color/phos_accent_amber"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnEvUp"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_pill_translucent"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="monospace"
-                    android:fontFeatureSettings="tnum"
-                    android:gravity="center"
-                    android:text="EV+"
-                    android:textColor="@color/phos_text_primary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                <com.phoslit.app.ui.views.ExposureScrubberView
+                    android:id="@+id/exposureScrubber"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="2dp" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:id="@+id/btnManualLock"
+                <LinearLayout
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_pill_translucent"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="monospace"
-                    android:fontFeatureSettings="tnum"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="AUTO"
-                    android:textColor="@color/phos_text_secondary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/pillAuto"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:minWidth="60dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="AUTO"
+                        android:textColor="@color/phos_text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/pillEv"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:minWidth="74dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="EV +0.0"
+                        android:textColor="@color/phos_accent_amber"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/pillIso"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:minWidth="78dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="ISO A"
+                        android:textColor="@color/phos_text_secondary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/pillSs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:minWidth="78dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="SS A"
+                        android:textColor="@color/phos_text_secondary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
@@ -717,6 +745,46 @@
                     android:text="✕"
                     android:textColor="@color/phos_text_secondary"
                     android:textSize="13sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+            <!-- 30-step Undo / Redo history row -->
+            <LinearLayout
+                android:id="@+id/editorHistoryRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical|end"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnUndo"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_pill_translucent"
+                    android:clickable="true"
+                    android:contentDescription="Undo"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="↺"
+                    android:textColor="@color/phos_text_secondary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnRedo"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_translucent"
+                    android:clickable="true"
+                    android:contentDescription="Redo"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="@color/phos_text_secondary"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
             </LinearLayout>
@@ -1591,6 +1659,32 @@
 
                     </LinearLayout>
 
+<LinearLayout style="@style/ParamCard">
+
+                        <LinearLayout style="@style/ParamHeader">
+
+                            <TextView
+                                android:id="@+id/labelColorDensity"
+                                style="@style/ParamLabel"
+                                android:text="COLOR DENSITY" />
+
+                            <EditText
+                                android:id="@+id/tvColorDensityValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+
+                        </LinearLayout>
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderColorDensity"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="0"
+                            android:valueTo="100" />
+
+                    </LinearLayout>
+
                 <TextView
                     style="@style/ParamSectionHeader"
                     android:text="8-BAND HSL" />
@@ -2107,6 +2201,58 @@
                         android:value="100"
                         android:valueFrom="50"
                         android:valueTo="250" />
+
+                </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+
+                    <LinearLayout style="@style/ParamHeader">
+
+                        <TextView
+                            android:id="@+id/labelGrainSoftness"
+                            style="@style/ParamLabel"
+                            android:text="GRAIN SOFT" />
+
+                        <EditText
+                            android:id="@+id/tvGrainSoftnessValue"
+                            style="@style/ValuePill"
+                            android:text="0" />
+
+                    </LinearLayout>
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/sliderGrainSoftness"
+                        style="@style/PhosSlider"
+                        android:stepSize="1"
+                        android:value="0"
+                        android:valueFrom="0"
+                        android:valueTo="100" />
+
+                </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+
+                    <LinearLayout style="@style/ParamHeader">
+
+                        <TextView
+                            android:id="@+id/labelGrainColor"
+                            style="@style/ParamLabel"
+                            android:text="GRAIN COLOR" />
+
+                        <EditText
+                            android:id="@+id/tvGrainColorValue"
+                            style="@style/ValuePill"
+                            android:text="0" />
+
+                    </LinearLayout>
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/sliderGrainColor"
+                        style="@style/PhosSlider"
+                        android:stepSize="1"
+                        android:value="0"
+                        android:valueFrom="0"
+                        android:valueTo="100" />
 
                 </LinearLayout>
 

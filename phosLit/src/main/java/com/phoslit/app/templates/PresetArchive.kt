@@ -101,7 +101,10 @@ object PresetArchive {
             put("lensSoftness", params.lensSoftness)
             put("cornerSoftness", params.cornerSoftness)
             put("highlightRolloff", params.highlightRolloff)
+            put("colorDensity", params.colorDensity)
             put("colorGrain", params.colorGrain)
+            put("grainSoftness", params.grainSoftness)
+            put("grainColor", params.grainColor)
             put("lightLeak", params.lightLeak)
             put("pushPull", params.pushPull)
             put("vignette", params.vignette)
@@ -289,40 +292,82 @@ object PresetArchive {
             halationContrast = params.halationContrast,
             paperDmaxTint = params.paperDmaxTint,
             cornerSoftness = params.cornerSoftness,
-            pushPull = params.pushPull
+            pushPull = params.pushPull,
+            colorDensity = params.colorDensity,
+            grainSoftness = params.grainSoftness,
+            grainColor = params.grainColor
         )
     }
 
     private val ACCENT_REGEX = Regex("#[0-9A-Fa-f]{6}")
 
-    /** Declared cube name from the JSON metadata; null-safe against JSON null/absent. */
+    /** Declared cube name from JSON metadata; supports reelLit's `lutId` fallback. */
     private fun JSONObject.declaredLutName(): String? {
-        if (isNull("lutFileName")) return null
-        return optString("lutFileName").ifBlank { null }
+        if (!isNull("lutFileName")) {
+            val raw = optString("lutFileName").ifBlank { null }
+            if (raw != null) return raw
+        }
+        val lutId = optString("lutId").ifBlank { null } ?: return null
+        return if (lutId == "raw_clean") null else "${BuiltInFilmLuts.PREFIX}$lutId"
     }
 
     /** The archive-side reader for every LookParams field (shared with raw-JSON imports). */
     private fun lookParamsFromJson(json: JSONObject): LookParams {
-        fun bandArray(key: String): FloatArray {
+        val fromReelLit = json.optString("app").equals("reelLit", ignoreCase = true) ||
+            (json.has("lutId") && !json.has("lutFileName"))
+
+        fun bandArray(key: String, bandField: String): FloatArray {
             val out = FloatArray(LookParams.HSL_BANDS)
-            val arr = json.optJSONArray(key) ?: return out
-            for (i in 0 until LookParams.HSL_BANDS) {
-                out[i] = if (i < arr.length()) arr.optDouble(i, 0.0).toFloat().nanOr(0f) else 0f
+            val arr = json.optJSONArray(key)
+            if (arr != null) {
+                for (i in 0 until LookParams.HSL_BANDS) {
+                    out[i] = if (i < arr.length()) arr.optDouble(i, 0.0).toFloat().nanOr(0f) else 0f
+                }
+                return out
+            }
+            val bands = json.optJSONArray("hslBands") ?: return out
+            for (i in 0 until minOf(bands.length(), LookParams.HSL_BANDS)) {
+                val obj = bands.optJSONObject(i) ?: continue
+                out[i] = obj.optDouble(bandField, 0.0).toFloat().nanOr(0f)
             }
             return out
         }
 
-        fun curve(key: String): FloatArray {
+        fun curve(key: String, altKey: String): FloatArray {
             // Missing key must be TRUE identity [0,0,1,1]; a zero-filled array
             // sanitizes to a black-crushing curve and silently kills imports.
-            val arr = json.optJSONArray(key) ?: return LookParams.IDENTITY_CURVE
-            val out = FloatArray(4)
-            out[0] = if (arr.length() > 0) arr.optDouble(0, 0.0).toFloat().nanOr(0.0f) else 0f
-            out[1] = if (arr.length() > 1) arr.optDouble(1, 0.0).toFloat().nanOr(0.0f) else 0f
-            out[2] = if (arr.length() > 2) arr.optDouble(2, 1.0).toFloat().nanOr(1.0f) else 1f
-            out[3] = if (arr.length() > 3) arr.optDouble(3, 1.0).toFloat().nanOr(1.0f) else 1f
-            return out
+            val arr = json.optJSONArray(key) ?: json.optJSONArray(altKey)
+                ?: return LookParams.IDENTITY_CURVE
+            if (arr.length() >= 2 && arr.optJSONArray(0) != null) {
+                val flat = FloatArray(arr.length() * 2)
+                var count = 0
+                for (i in 0 until arr.length()) {
+                    val pt = arr.optJSONArray(i) ?: continue
+                    if (pt.length() >= 2) {
+                        flat[count++] = pt.optDouble(0, 0.0).toFloat().nanOr(0f)
+                        flat[count++] = pt.optDouble(1, 0.0).toFloat().nanOr(0f)
+                    }
+                }
+                return if (count >= 4) com.phoslit.app.core.ToneCurveMath.sanitize(flat.copyOf(count))
+                else LookParams.IDENTITY_CURVE
+            }
+            if (arr.length() < 4) return LookParams.IDENTITY_CURVE
+            val flat = FloatArray(arr.length()) { idx ->
+                arr.optDouble(idx, if (idx >= 2 && idx % 2 == 0) 1.0 else 0.0).toFloat().nanOr(0f)
+            }
+            return com.phoslit.app.core.ToneCurveMath.sanitize(flat)
         }
+
+        val rawContrast = json.optDouble("contrast", if (fromReelLit) 0.0 else 1.0).toFloat()
+            .nanOr(if (fromReelLit) 0.0f else 1.0f)
+        val rawSat = json.optDouble("saturation", if (fromReelLit) 0.0 else 1.0).toFloat()
+            .nanOr(if (fromReelLit) 0.0f else 1.0f)
+        val rawGrainSize = json.optDouble("grainSize", if (fromReelLit) 0.5 else 1.0).toFloat()
+            .nanOr(if (fromReelLit) 0.5f else 1.0f)
+
+        val effContrast = if (fromReelLit) (1.0f + rawContrast * 0.55f).coerceIn(0.5f, 1.5f) else rawContrast
+        val effSat = if (fromReelLit) (1.0f + rawSat).coerceIn(0f, 2f) else rawSat
+        val effGrainSize = if (fromReelLit) (rawGrainSize * 2.0f).coerceIn(0.5f, 2.5f) else rawGrainSize
 
         return LookParams(
             // The cube name lives in the JSON metadata but the on-disk file may
@@ -333,13 +378,13 @@ object PresetArchive {
             vignette = json.optDouble("vignette", 0.18).toFloat().nanOr(0.18f),
             exposureEv = json.optDouble("exposureEv", 0.0).toFloat().nanOr(0.0f),
             brightness = json.optDouble("brightness", 0.0).toFloat().nanOr(0.0f),
-            contrast = json.optDouble("contrast", 1.0).toFloat().nanOr(1.0f),
+            contrast = effContrast,
             highlights = json.optDouble("highlights", 0.0).toFloat().nanOr(0.0f),
             shadows = json.optDouble("shadows", 0.0).toFloat().nanOr(0.0f),
             warmth = json.optDouble("warmth", 0.0).toFloat().nanOr(0.0f),
             bloom = json.optDouble("bloom", 0.0).toFloat().nanOr(0.0f),
             chromaAberration = json.optDouble("chromaAberration", 0.0).toFloat().nanOr(0.0f),
-            grainSize = json.optDouble("grainSize", 1.0).toFloat().nanOr(1.0f),
+            grainSize = effGrainSize,
             fade = json.optDouble("fade", 0.0).toFloat().nanOr(0.0f),
             lensSoftness = json.optDouble("lensSoftness", 0.0).toFloat().nanOr(0.0f),
             highlightRolloff = json.optDouble("highlightRolloff", 0.0).toFloat().nanOr(0.0f),
@@ -350,26 +395,29 @@ object PresetArchive {
             blacks = json.optDouble("blacks", 0.0).toFloat().nanOr(0.0f),
             tint = json.optDouble("tint", 0.0).toFloat().nanOr(0.0f),
             vibrance = json.optDouble("vibrance", 0.0).toFloat().nanOr(0.0f),
-            saturation = json.optDouble("saturation", 1.0).toFloat().nanOr(1.0f),
+            saturation = effSat,
             clarity = json.optDouble("clarity", 0.0).toFloat().nanOr(0.0f),
             dehaze = json.optDouble("dehaze", 0.0).toFloat().nanOr(0.0f),
-            splitShadowHue = json.optDouble("splitShadowHue", 30.0).toFloat().nanOr(30.0f),
-            splitShadowSat = json.optDouble("splitShadowSat", 0.0).toFloat().nanOr(0.0f),
-            splitHighlightHue = json.optDouble("splitHighlightHue", 210.0).toFloat().nanOr(210.0f),
-            splitHighlightSat = json.optDouble("splitHighlightSat", 0.0).toFloat().nanOr(0.0f),
+            splitShadowHue = json.optDouble("splitShadowHue", json.optDouble("shadowHue", 30.0)).toFloat().nanOr(30.0f),
+            splitShadowSat = json.optDouble("splitShadowSat", json.optDouble("shadowSat", 0.0)).toFloat().nanOr(0.0f),
+            splitHighlightHue = json.optDouble("splitHighlightHue", json.optDouble("highlightHue", 210.0)).toFloat().nanOr(210.0f),
+            splitHighlightSat = json.optDouble("splitHighlightSat", json.optDouble("highlightSat", 0.0)).toFloat().nanOr(0.0f),
             splitBalance = json.optDouble("splitBalance", 0.0).toFloat().nanOr(0.0f),
-            hslHue = bandArray("hslHue"),
-            hslSat = bandArray("hslSat"),
-            hslLum = bandArray("hslLum"),
-            curveLuma = curve("curveLuma"),
-            curveRed = curve("curveRed"),
-            curveGreen = curve("curveGreen"),
-            curveBlue = curve("curveBlue"),
+            hslHue = bandArray("hslHue", "h"),
+            hslSat = bandArray("hslSat", "s"),
+            hslLum = bandArray("hslLum", "l"),
+            curveLuma = curve("curveLuma", "lumaCurve"),
+            curveRed = curve("curveRed", "redCurve"),
+            curveGreen = curve("curveGreen", "greenCurve"),
+            curveBlue = curve("curveBlue", "blueCurve"),
             grainClump = json.optDouble("grainClump", 0.0).toFloat().nanOr(0.0f),
             halationContrast = json.optDouble("halationContrast", 0.0).toFloat().nanOr(0.0f),
             paperDmaxTint = json.optDouble("paperDmaxTint", 0.0).toFloat().nanOr(0.0f),
             cornerSoftness = json.optDouble("cornerSoftness", 0.0).toFloat().nanOr(0.0f),
-            pushPull = json.optDouble("pushPull", 0.0).toFloat().nanOr(0.0f)
+            pushPull = json.optDouble("pushPull", 0.0).toFloat().nanOr(0.0f),
+            colorDensity = json.optDouble("colorDensity", 0.0).toFloat().nanOr(0.0f),
+            grainSoftness = json.optDouble("grainSoftness", 0.0).toFloat().nanOr(0.0f),
+            grainColor = json.optDouble("grainColor", 0.0).toFloat().nanOr(0.0f)
         ).clamped()
     }
 

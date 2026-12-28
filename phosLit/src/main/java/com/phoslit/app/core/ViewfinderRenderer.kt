@@ -27,4 +27,10 @@ interface ViewfinderRenderer {
 
     /** Receives RGBA8 pixels of a small graded frame on the main thread when enabled. */
     fun setHistogramFrameListener(listener: ((ByteArray, Int, Int) -> Unit)?) {}
+
+    /** Enables throttled pre-grade raw scene luminance metering for semi-auto AE. */
+    fun setRawMeteringEnabled(enabled: Boolean) {}
+
+    /** Receives normalized Rec.709 scene luminance [0, 1] for semi-auto software AE. */
+    fun setRawSceneLumaListener(listener: ((Float) -> Unit)?) {}
 }

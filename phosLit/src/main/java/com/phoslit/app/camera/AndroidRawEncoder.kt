@@ -201,6 +201,9 @@ class AndroidRawEncoder(
                             put("paperDmaxTint", look.paperDmaxTint.toDouble())
                             put("cornerSoftness", look.cornerSoftness.toDouble())
                             put("pushPull", look.pushPull.toDouble())
+                            put("colorDensity", look.colorDensity.toDouble())
+                            put("grainSoftness", look.grainSoftness.toDouble())
+                            put("grainColor", look.grainColor.toDouble())
                         }
                     )
                 } else {
