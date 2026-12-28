@@ -1803,15 +1803,19 @@ void main() {
     // stretch, identical diffusion radius in preview, 1080p and 4K exports).
     // Two concentric rings (inner r1, outer r2) avoid the empty gaps of a wide
     // single-ring jump, so high-contrast lines soften smoothly with no
-    // double-edge ghosting. Kernel weights sum to exactly 1.0
-    // (0.24 + 4x0.10 + 4x0.06 + 4x0.03): zero brightness gain, zero channel
-    // skew; strict mix blend, never additive. Runs BEFORE chromatic aberration
-    // so fringes are never smeared; uLensSoftness <= 0.001 is a bit-exact no-op.
+    // double-edge ghosting. Radii sweep 1.2..3.6 px (inner) and 2.4..7.2 px
+    // (outer) in 1080p virtual pixels with blend up to 0.85 -> effective sigma
+    // ~1.8 px at 0.5 and ~3.9 px at 1.0 (clearly visible creamy diffusion,
+    // about half the old 9 px kernel's smear so no mush). Kernel weights sum to
+    // exactly 1.0 (0.24 + 4x0.10 + 4x0.06 + 4x0.03): zero brightness gain, zero
+    // channel skew; strict mix blend, never additive. Runs BEFORE chromatic
+    // aberration so fringes are never smeared; uLensSoftness <= 0.001 is a
+    // bit-exact no-op.
     vec3 col = sampleCam(uv);
     if (uLensSoftness > 0.001) {
         vec2 softTexel = uTexelSize / max(uContentScale, vec2(1e-3));
-        vec2 r1 = softTexel * mix(0.65, 1.45, uLensSoftness);
-        vec2 r2 = softTexel * mix(1.30, 2.75, uLensSoftness);
+        vec2 r1 = softTexel * mix(1.2, 3.6, uLensSoftness);
+        vec2 r2 = softTexel * mix(2.4, 7.2, uLensSoftness);
         vec3 soft = col * 0.24
             + sampleCam(uv + vec2(r1.x, 0.0)) * 0.10
             + sampleCam(uv - vec2(r1.x, 0.0)) * 0.10
@@ -1825,7 +1829,7 @@ void main() {
             + sampleCam(uv - vec2(r2.x, 0.0)) * 0.03
             + sampleCam(uv + vec2(0.0, r2.y)) * 0.03
             + sampleCam(uv - vec2(0.0, r2.y)) * 0.03;
-        col = mix(col, soft, clamp(uLensSoftness * 0.65, 0.0, 0.65));
+        col = mix(col, soft, clamp(uLensSoftness * 0.85, 0.0, 0.85));
     }
 
     // 2b. Pre-LUT: Edge-weighted radial chromatic aberration
