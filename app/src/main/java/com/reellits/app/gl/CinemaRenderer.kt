@@ -708,7 +708,7 @@ class CinemaRenderer(
             GLES30.glUniform1i(uBlurIsOes, 1)
             GLES30.glUniformMatrix4fv(uBlurStMatrix, 1, false, stMatrix, 0)
             GLES30.glUniform2f(uBlurContentScale, 1f, 1f)
-            GLES30.glUniform1f(uBlurThreshold, 0.78f)
+            GLES30.glUniform1f(uBlurThreshold, 0.84f)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
             // Pass 2: Vertical blur fboA -> fboB
@@ -1443,7 +1443,7 @@ vec3 fetch(vec2 uv) {
     }
     if (uThreshold > 0.0) {
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        float knee = smoothstep(uThreshold, 0.98, l);
+        float knee = smoothstep(uThreshold, 0.99, l);
         col *= knee;
     }
     return col;
@@ -1468,6 +1468,7 @@ void main() {
         private const val PASS4_FRAGMENT_SHADER = """#version 300 es
 #extension GL_OES_EGL_image_external_essl3 : require
 precision highp float;
+precision highp int;
 precision highp sampler3D;
 
 in vec2 vUv;
@@ -1679,32 +1680,77 @@ vec2 rotateEncoderUv(vec2 uv, int rot) {
 }
 
 // Film-print dye-cloud noise helpers (Stage 7 grain softness / 3-layer CMY grain)
+// Integer (explicit highp uint) PCG bit-hash for the 1-LSB output TPDF dither:
+// 32-bit integer math never truncates to mediump and never decays in fract().
 float printHash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    highp uvec2 q = uvec2(highp ivec2(floor(p)) + ivec2(100000));
+    q = q * 1664525u + 1013904223u;
+    q.x += q.y * 1664525u;
+    q.y += q.x * 1664525u;
+    q = q ^ (q >> 16u);
+    q.x += q.y * 1664525u;
+    q.y += q.x * 1664525u;
+    q = q ^ (q >> 16u);
+    return float(q.x & 0x00FFFFFFu) * (1.0 / 16777216.0);
 }
 
-float printValueNoise2D(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = printHash21(i);
-    float b = printHash21(i + vec2(1.0, 0.0));
-    float c = printHash21(i + vec2(0.0, 1.0));
-    float d = printHash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+// True 32-bit highp 3D PCG hash -> [0.0, 1.0): the integer frame counter is the
+// third hash dimension, so there is no float-offset precision drift and no
+// repeating stripe pattern.
+float printHash31(highp ivec2 p, highp uint frame) {
+    highp uvec3 q = uvec3(uint(p.x + 131072), uint(p.y + 131072), frame);
+    q = q * 1664525u + 1013904223u;
+    q.x += q.y * q.z;
+    q.y += q.z * q.x;
+    q.z += q.x * q.y;
+    q ^= q >> 16u;
+    q.x += q.y * q.z;
+    q.y += q.z * q.x;
+    q.z += q.x * q.y;
+    return float(q.x & 0x00FFFFFFu) * (1.0 / 16777216.0);
 }
 
-float printDyeCloudSample(vec2 gUv, float seed, float softness) {
-    vec2 p = gUv + vec2(seed * 17.3, seed * 31.7);
-    float hard = printHash21(floor(p)) - 0.5;
-    if (softness <= 0.001) return hard;
-    // *1.55 RMS compensation: two-octave Hermite value noise has ~0.56x the
-    // standard deviation of flat hash noise, so matching sigma keeps perceived
-    // grain strength constant across the whole Grain Softness slider.
-    float soft = ((0.68 * printValueNoise2D(p) + 0.32 * printValueNoise2D(p * 0.52 + 13.7)) - 0.5) * 1.55;
-    return mix(hard, soft, softness);
+// Triangular-lattice 2D Simplex value noise (no horizontal/vertical grid axes)
+float printSimplexGrain(vec2 p, highp uint frame) {
+    const float K1 = 0.366025404; // (sqrt(3) - 1) / 2
+    const float K2 = 0.211324865; // (3 - sqrt(3)) / 6
+    vec2 i = floor(p + (p.x + p.y) * K1);
+    vec2 a = p - i + (i.x + i.y) * K2;
+    vec2 o = (a.x > a.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec2 b = a - o + K2;
+    vec2 c = a - 1.0 + 2.0 * K2;
+
+    vec3 h = max(0.5 - vec3(dot(a, a), dot(b, b), dot(c, c)), 0.0);
+    vec3 w = h * h * h * h;
+
+    highp ivec2 ii = ivec2(i);
+    highp ivec2 io = ivec2(o);
+    float n0 = printHash31(ii, frame) - 0.5;
+    float n1 = printHash31(ii + io, frame) - 0.5;
+    float n2 = printHash31(ii + ivec2(1, 1), frame) - 0.5;
+
+    // Normalized to ~[-0.5, 0.5] zero-mean organic dye cloud
+    return dot(w, vec3(n0, n1, n2)) * 28.0;
+}
+
+// Organic film grain sampler: blends native pixel triangular-PDF white noise
+// (1 sample = 1 pixel, zero moiré) with two non-axis-aligned triangular-lattice
+// octaves (rotated 23 deg / 61 deg).
+float printDyeCloudSample(vec2 gUv, vec2 fragPx, highp uint frame, float sizeNorm, float softness) {
+    // 1:1 native pixel triangular-PDF white noise (impossible to moiré)
+    highp ivec2 px = ivec2(floor(fragPx));
+    float fine = (printHash31(px, frame) + printHash31(px + ivec2(37, 91), frame ^ 0x9E3779B9u) - 1.0) * 0.55;
+
+    // Rotate both simplex octaves by irrational angles (23 deg and 61 deg)
+    const mat2 ROT1 = mat2(0.9205, -0.3907, 0.3907, 0.9205);
+    const mat2 ROT2 = mat2(0.4848, -0.8746, 0.8746, 0.4848);
+    float cloud1 = printSimplexGrain(ROT1 * gUv, frame);
+    float cloud2 = printSimplexGrain((ROT2 * gUv) * 0.53 + vec2(13.7, 29.1), frame ^ 0x85EBCA6Bu);
+    float clouds = (0.65 * cloud1 + 0.35 * cloud2) * 1.15;
+
+    // Fine grain dominates when both size & softness are low; organic clouds take over smoothly
+    float cloudMix = clamp(max(softness, smoothstep(0.05, 0.45, sizeNorm)), 0.0, 1.0);
+    return mix(fine, clouds, cloudMix);
 }
 
 void main() {
@@ -1910,14 +1956,20 @@ void main() {
     if (uHalation > 0.001 || uBloom > 0.001) {
         vec2 blurUv = clamp((uv - 0.5) * uContentScale + 0.5, 0.0, 1.0);
         vec3 blurCol = texture(uBlurTex, blurUv).rgb;
-        // Halation: red-orange scatter added onto the bright-pass field
+        vec3 glow = vec3(0.0);
+        // Halation: red-orange scatter onto the bright-pass field
         // (phosLit coefficients: vec3(1.0, 0.24, 0.04) * uHalation * 1.15)
         if (uHalation > 0.001) {
-            col += blurCol * vec3(1.0, 0.24, 0.04) * (uHalation * 1.15);
+            glow += blurCol * vec3(1.0, 0.24, 0.04) * (uHalation * 1.15);
         }
         // Bloom: neutral Pro-Mist diffusion (phosLit: glow * uBloom * 0.45)
-        col += blurCol * (uBloom * 0.45);
-        col = clamp(col, 0.0, 1.0);
+        if (uBloom > 0.001) {
+            glow += blurCol * (uBloom * 0.45);
+        }
+        // Screen blend (never additive): bright cloud cores / sunlit windows
+        // roll off smoothly instead of hard-clipping into flat orange/white
+        // blocks and daylit cloud rims no longer tint pink/yellow on a blue sky.
+        col = 1.0 - (1.0 - clamp(col, 0.0, 1.0)) * (1.0 - clamp(glow, 0.0, 1.0));
     }
 
     // 4b. Filmic highlight shoulder (phosLit stage 3b: endpoint-preserving
@@ -1982,17 +2034,21 @@ void main() {
         if (maxC > 1e-4 && sat > 1e-4) {
             // Protect near-black noise while keeping saturated deep blues active
             float shadowGuard = smoothstep(0.02, 0.14, maxC);
-            // Concave response engages real-world saturations (0.15..0.55)
-            float satCurve = pow(clamp(sat, 0.0, 1.0), 0.75);
+            // Taper dye darkening out of clipped/near-white clouds so blue sky
+            // never gets carved with sharp solarized borders at cloud edges
+            float highlightGuard = 1.0 - smoothstep(0.72, 0.96, maxC);
+            // Smooth zero-slope curve (pow(sat,0.75) had infinite slope at
+            // sat==0, stepping hard right where blue sky meets white cloud)
+            float satCurve = smoothstep(0.02, 0.65, clamp(sat, 0.0, 1.0));
             // Yellow dye absorbs perceptually dim blue light -> softer pull on pure yellow
             float yellowProt = clamp((min(cdIn.r, cdIn.g) - cdIn.b) / max(maxC, 1e-4), 0.0, 1.0);
             float dyeWeight = mix(1.0, 0.55, yellowProt);
             // Beer-Lambert optical depth mapped directly to display space: exp(-tau / 2.2)
-            float tau = uColorDensity * 2.15 * satCurve * dyeWeight * shadowGuard;
+            float tau = uColorDensity * 2.15 * satCurve * dyeWeight * shadowGuard * highlightGuard;
             float displayTrans = exp(-tau / 2.2);
             // Subtractive dye purity: weaker channels deepen faster than dominant channel
             vec3 normChroma = clamp(cdIn / max(maxC, 1e-4), 0.0, 1.0);
-            float dyeGamma = 1.0 + uColorDensity * 0.45 * satCurve * shadowGuard;
+            float dyeGamma = 1.0 + uColorDensity * 0.45 * satCurve * shadowGuard * highlightGuard;
             col = clamp(pow(normChroma, vec3(dyeGamma)) * (maxC * displayTrans), 0.0, 1.0);
         }
     }
@@ -2052,29 +2108,31 @@ void main() {
     // 5. Film Finish & Temporal Flicker (highlight shoulder moved pre-LUT above)
 
     if (uGrain > 0.001) {
-        float gScale = mix(1.0, 3.2, clamp(uGrainSize, 0.0, 1.0));
-        // phosLit stage 5 emulsion grain: normalized-UV 900-cell grid (identical
-        // cell count across viewfinder, 1080p and 4K), midtone bell weight
-        // 0.25 + 3*l*(1-l), amplitude 0.42, per-frame seed fract(uTime)*257.
-        vec2 gUv = floor(surfUv * (900.0 / gScale));
-        float gSeed = mod(uTime * 257.0, 4096.0);
-        if (uGrainSoftness <= 0.001 && uGrainColor <= 0.001) {
-            // Exact monochrome phosLit grain path when new grain params are 0
-            float gMono = hash12(gUv + gSeed) - 0.5;
-            float grainLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
-            float grainWeight = 0.25 + 3.0 * grainLuma * (1.0 - grainLuma);
-            col += vec3(gMono * uGrain * grainWeight * 0.42);
-        } else {
-            // Film-print dye-cloud grain: two-octave organic softness + 3-layer CMY
-            float nR = printDyeCloudSample(gUv, gSeed + 1.1, uGrainSoftness);
-            float nG = printDyeCloudSample(gUv + vec2(0.37, 0.19), gSeed + 2.3, uGrainSoftness);
-            float nB = printDyeCloudSample(gUv + vec2(-0.23, 0.41), gSeed + 3.7, uGrainSoftness);
+        // Explicit 32-bit integer frame seed: grain is fully decorrelated per
+        // frame (no seed float drift, no 1-second loop).
+        highp uint gFrame = uint(floor(mod(uTime * 60.0, 65536.0)));
+        // Aspect-neutral virtual grain coordinates: portrait base 540x960,
+        // coarsening smoothly from fine dust to 8mm/16mm clumps with Grain Size.
+        float cellScale = mix(1.0, 4.0, clamp(uGrainSize, 0.0, 1.0));
+        vec2 gUv = (uv * vec2(540.0, 960.0)) / cellScale;
+        float gLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        float gNoiseL = printDyeCloudSample(gUv, gl_FragCoord.xy, gFrame, uGrainSize, uGrainSoftness);
+        vec3 dyeNoise = vec3(gNoiseL);
+        if (uGrainColor > 0.001) {
+            // 3-layer CMY dye: uncorrelated R/G layers via distinct frame salts
+            // and sub-cell UV offsets (B layer reuses the luma layer sample).
+            float nR = printDyeCloudSample(gUv + vec2(0.37, -0.29), gl_FragCoord.xy, gFrame ^ 0x27D4EB2Du, uGrainSize, uGrainSoftness);
+            float nG = printDyeCloudSample(gUv + vec2(-0.31, 0.41), gl_FragCoord.xy, gFrame ^ 0x165667B1u, uGrainSize, uGrainSoftness);
+            float nB = gNoiseL;
             float nL = (nR + nG + nB) * 0.33333;
-            vec3 dyeNoise = mix(vec3(nL), vec3(nR, nG, nB), uGrainColor * 0.65);
-            float gLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
-            float dLogE = mix(0.25 + 3.0 * gLuma * (1.0 - gLuma), 4.0 * gLuma * (1.0 - gLuma), uGrainSoftness);
-            col = clamp(col + dyeNoise * (uGrain * 0.22) * dLogE, 0.0, 1.0);
+            dyeNoise = mix(vec3(nL), vec3(nR, nG, nB), uGrainColor * 0.65);
         }
+        // Midtone bell weighting (unchanged) and amplitude blended from the
+        // original 0.42 monochrome grain to 0.22 soft dye-cloud grain so there
+        // is no perceived-strength jump at softness/color 0.0 -> 0.01.
+        float grainWeight = mix(0.25 + 3.0 * gLuma * (1.0 - gLuma), 4.0 * gLuma * (1.0 - gLuma), uGrainSoftness);
+        float grainAmp = mix(0.42, 0.22, clamp(max(uGrainSoftness, uGrainColor), 0.0, 1.0));
+        col = clamp(col + dyeNoise * (uGrain * grainAmp) * grainWeight, 0.0, 1.0);
     }
     // phosLit stage 5b: RGB dye-cloud grain (per-channel silver-halide speckle,
     // blue layer coarsest / green finest), clustered in midtones + shadows like
