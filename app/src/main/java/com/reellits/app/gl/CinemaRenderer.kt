@@ -1960,7 +1960,7 @@ void main() {
     // Lens Softness is NOT here (Stage-1 neutral camera-space mix); Clarity is
     // NOT here anymore either (moved to Stage 2 as a luminance-only scalar gain
     // against its own unthresholded uClarityTex chain). This block only adds
-    // highlight-gated halation/bloom from the 0.78 bright-pass field.
+    // highlight-gated halation/bloom from the 0.84 bright-pass field.
     if (uHalation > 0.001 || uBloom > 0.001) {
         vec2 blurUv = clamp((uv - 0.5) * uContentScale + 0.5, 0.0, 1.0);
         vec3 blurCol = texture(uBlurTex, blurUv).rgb;
@@ -1970,9 +1970,13 @@ void main() {
         if (uHalation > 0.001) {
             glow += blurCol * vec3(1.0, 0.24, 0.04) * (uHalation * 1.15);
         }
-        // Bloom: neutral Pro-Mist diffusion (phosLit: glow * uBloom * 0.45)
+        // Bloom: neutral Pro-Mist diffusion. Screen blend adds (1 - col) * glow,
+        // so it needs a larger coefficient than the old additive 0.45 to read
+        // at the same perceived strength, and the 0.84 bright-pass knee reduced
+        // the glow field: 1.35 keeps bloom clearly visible on mid/high slider
+        // values while still rolling off smoothly (no hard-clip blowout).
         if (uBloom > 0.001) {
-            glow += blurCol * (uBloom * 0.45);
+            glow += blurCol * (uBloom * 1.35);
         }
         // Screen blend (never additive): bright cloud cores / sunlit windows
         // roll off smoothly instead of hard-clipping into flat orange/white
