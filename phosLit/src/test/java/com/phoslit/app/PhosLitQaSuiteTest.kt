@@ -574,6 +574,21 @@ class PhosLitQaSuiteTest {
                 reelRenderer.contains("uCalib[1]") &&
                     reelRenderer.contains("uCalib[3]") &&
                     reelRenderer.contains("uCalib[5]"))
+            // Crispness parity checks against phosLit reference
+            assertTrue("reelLit must not invert uBlacks",
+                reelRenderer.contains("col += uBlacks") && !reelRenderer.contains("col -= uBlacks"))
+            assertTrue("reelLit contrast slope must match phosLit 1:1",
+                reelRenderer.contains("clamp(1.0 + uContrast, 0.2, 2.0)"))
+            assertTrue("reelLit clarity gain must match phosLit",
+                reelRenderer.contains("uClarity * 0.90"))
+            assertTrue("reelLit lens softness must use phosLit 9-tap kernel",
+                reelRenderer.contains("vec2(0.0028)"))
+            assertTrue("reelLit grain amplitude must match phosLit",
+                reelRenderer.contains("mix(0.48, 0.28,"))
+            val reelCamera = File(reelSrcDir, "main/java/com/reellits/app/camera/CinemaCameraController.kt")
+                .readText().replace("\r\n", "\n")
+            assertTrue("reelLit must not hardcode NOISE_REDUCTION_MODE_FAST",
+                !reelCamera.contains("CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST"))
         }
 
         // 2) HK 1986 Print present in phosLit built-in catalog.

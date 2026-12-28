@@ -2269,7 +2269,7 @@ class MainActivity : AppCompatActivity() {
         viewfinder.setLook(template.toLookParams())
         refreshScenePreviews()
         val lutName = template.lutFileName
-        binding.tvActiveLutBadge.text = BuiltInFilmLuts.displayLabel(lutName) ?: "Identity"
+        binding.tvActiveLutBadge.text = template.name
 
         if (lutName.isNullOrBlank()) {
             identityLut?.let { pushLutToViewfinder(it) }
@@ -2284,7 +2284,6 @@ class MainActivity : AppCompatActivity() {
                 if (generation != lutLoadGeneration) return@launch
                 if (built != null) {
                     pushLutToViewfinder(built)
-                    binding.tvActiveLutBadge.text = built.title
                 } else {
                     identityLut?.let { pushLutToViewfinder(it) }
                     showStatusPill("Unknown built-in LUT: ${BuiltInFilmLuts.keyOf(lutName)}")
@@ -2306,7 +2305,6 @@ class MainActivity : AppCompatActivity() {
                 val parsed = lutParser.parse(bytes, lutName.removeSuffix(".cube"))
                 if (generation != lutLoadGeneration) return@launch
                 pushLutToViewfinder(parsed)
-                binding.tvActiveLutBadge.text = parsed.title
             } catch (e: Exception) {
                 if (generation != lutLoadGeneration) return@launch
                 identityLut?.let { pushLutToViewfinder(it) }
