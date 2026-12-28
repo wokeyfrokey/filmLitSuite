@@ -1562,6 +1562,16 @@ vec3 sampleCam(vec2 uv) {
     return texture(uOesTex, clamp(t, 0.0, 1.0)).rgb;
 }
 
+// Chromatic-aberration-aware camera sample: R at +caOff, G centered, B at
+// -caOff. Used by every Stage-1 optical tap (softness kernel AND the plain
+// center) so Chroma Aberration and Lens Softness compose: all three channels
+// get the SAME diffusion kernel at their own CA-shifted centers instead of
+// CA re-inserting sharp R/B samples over a softened G.
+vec3 sampleCamCA(vec2 p, vec2 caOff) {
+    if (uChromaAb <= 0.001) return sampleCam(p);
+    return vec3(sampleCam(p + caOff).r, sampleCam(p).g, sampleCam(p - caOff).b);
+}
+
 vec3 rgbToHsv(vec3 c) {
     vec4 K = vec4(0.0, -1.0/3.0, 2.0/3.0, -1.0);
     vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
@@ -1794,7 +1804,12 @@ void main() {
     float frameLineMask = 1.0;
     uv = applySuper8ReelMotion(uv, frameLineMask);
 
-    // 2a. Stage-1 OPTICS — Lens Softness: color-neutral, energy-conserving
+    // 2a. Stage-1 OPTICS — Lens Softness (13-tap circular diffusion) composed
+    // with radial Chromatic Aberration: every kernel tap uses sampleCamCA so
+    // R/G/B are each diffused at their own CA-shifted center (previously the
+    // CA pass after this block re-inserted SHARP R/B samples over a softened G,
+    // which made Lens Softness look like it was splitting colours into CA
+    // fringes). With uChromaAb <= 0.001 sampleCamCA == sampleCam (color-neutral).
     // 13-tap two-ring circular optical diffusion sampled DIRECTLY from the
     // camera frame (never the bright-pass uBlurTex).
     // uTexelSize is one portrait virtual pixel (1/1080, 1/1920) and is divided
@@ -1808,41 +1823,29 @@ void main() {
     // ~1.8 px at 0.5 and ~3.9 px at 1.0 (clearly visible creamy diffusion,
     // about half the old 9 px kernel's smear so no mush). Kernel weights sum to
     // exactly 1.0 (0.24 + 4x0.10 + 4x0.06 + 4x0.03): zero brightness gain, zero
-    // channel skew; strict mix blend, never additive. Runs BEFORE chromatic
-    // aberration so fringes are never smeared; uLensSoftness <= 0.001 is a
-    // bit-exact no-op.
-    vec3 col = sampleCam(uv);
+    // channel skew; strict mix blend, never additive. uLensSoftness <= 0.001
+    // is a bit-exact no-op (plain CA sample only).
+    vec2 caCentered = uv - 0.5;
+    vec2 caOff = caCentered * (dot(caCentered, caCentered) + 0.12) * (uChromaAb * 0.045);
+    vec3 col = sampleCamCA(uv, caOff);
     if (uLensSoftness > 0.001) {
         vec2 softTexel = uTexelSize / max(uContentScale, vec2(1e-3));
         vec2 r1 = softTexel * mix(1.2, 3.6, uLensSoftness);
         vec2 r2 = softTexel * mix(2.4, 7.2, uLensSoftness);
         vec3 soft = col * 0.24
-            + sampleCam(uv + vec2(r1.x, 0.0)) * 0.10
-            + sampleCam(uv - vec2(r1.x, 0.0)) * 0.10
-            + sampleCam(uv + vec2(0.0, r1.y)) * 0.10
-            + sampleCam(uv - vec2(0.0, r1.y)) * 0.10
-            + sampleCam(uv + r1) * 0.06
-            + sampleCam(uv - r1) * 0.06
-            + sampleCam(uv + vec2(r1.x, -r1.y)) * 0.06
-            + sampleCam(uv + vec2(-r1.x, r1.y)) * 0.06
-            + sampleCam(uv + vec2(r2.x, 0.0)) * 0.03
-            + sampleCam(uv - vec2(r2.x, 0.0)) * 0.03
-            + sampleCam(uv + vec2(0.0, r2.y)) * 0.03
-            + sampleCam(uv - vec2(0.0, r2.y)) * 0.03;
+            + sampleCamCA(uv + vec2(r1.x, 0.0), caOff) * 0.10
+            + sampleCamCA(uv - vec2(r1.x, 0.0), caOff) * 0.10
+            + sampleCamCA(uv + vec2(0.0, r1.y), caOff) * 0.10
+            + sampleCamCA(uv - vec2(0.0, r1.y), caOff) * 0.10
+            + sampleCamCA(uv + r1, caOff) * 0.06
+            + sampleCamCA(uv - r1, caOff) * 0.06
+            + sampleCamCA(uv + vec2(r1.x, -r1.y), caOff) * 0.06
+            + sampleCamCA(uv + vec2(-r1.x, r1.y), caOff) * 0.06
+            + sampleCamCA(uv + vec2(r2.x, 0.0), caOff) * 0.03
+            + sampleCamCA(uv - vec2(r2.x, 0.0), caOff) * 0.03
+            + sampleCamCA(uv + vec2(0.0, r2.y), caOff) * 0.03
+            + sampleCamCA(uv - vec2(0.0, r2.y), caOff) * 0.03;
         col = mix(col, soft, clamp(uLensSoftness * 0.85, 0.0, 0.85));
-    }
-
-    // 2b. Pre-LUT: Edge-weighted radial chromatic aberration
-    // Combines linear + cubic falloff so fringes read cleanly inward from the
-    // corners at high values while staying subtle near center and zero at 0.0.
-    vec2 caCentered = uv - 0.5;
-    if (uChromaAb > 0.001) {
-        vec2 off = caCentered * (dot(caCentered, caCentered) + 0.12) * (uChromaAb * 0.045);
-        col = vec3(
-            sampleCam(uv + off).r,
-            col.g,
-            sampleCam(uv - off).b
-        );
     }
 
     // 5-tap unsharp mask sharpen — luma-only: the 4-1-4-1-4 detail kernel sums
