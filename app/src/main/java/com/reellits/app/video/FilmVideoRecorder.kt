@@ -85,7 +85,7 @@ class FilmVideoRecorder(context: Context) {
         pendingUri = videoUri
         pfd = fd
 
-        val bitrate = if (maxOf(width, height) >= 3840) 32_000_000 else 16_000_000
+        val bitrate = if (maxOf(width, height) >= 3840) 60_000_000 else 24_000_000
         val vFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)

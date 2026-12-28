@@ -1200,7 +1200,29 @@ class CinemaRenderer(
             )
             val fbStatus = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
             if (fbStatus != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-                android.util.Log.e("CinemaRenderer", "Blur FBO[$idx] incomplete: 0x${fbStatus.toString(16)}")
+                // Half-float color attachments are not renderable on every
+                // ES 3.0 driver: fall back to 8-bit RGBA so clarity/glow never
+                // silently sample an incomplete FBO.
+                android.util.Log.w(
+                    "CinemaRenderer",
+                    "Blur FBO[$idx] RGBA16F incomplete: 0x${fbStatus.toString(16)}; falling back to GL_RGBA8"
+                )
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texs[idx])
+                GLES30.glTexImage2D(
+                    GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, nw, nh, 0,
+                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+                )
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbos[idx])
+                GLES30.glFramebufferTexture2D(
+                    GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, texs[idx], 0
+                )
+                val fb2 = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                if (fb2 != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                    android.util.Log.e(
+                        "CinemaRenderer",
+                        "Blur FBO[$idx] RGBA8 also incomplete: 0x${fb2.toString(16)}"
+                    )
+                }
             }
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -1737,6 +1759,10 @@ void main() {
     // Runs BEFORE chromatic aberration so fringes are never smeared, and
     // uLensSoftness <= 0.001 is a bit-exact no-op (zero extra taps).
     vec3 col = sampleCam(uv);
+    // Ungraded camera-space Rec.709 luma for Clarity: matches uClarityTex (built
+    // from the raw camera feed before any Stage-1/2 processing) and is captured
+    // BEFORE softness/CA/sharpen so Clarity and Sharpen never cross-amplify.
+    float preLightRawLuma = dot(max(col, 0.0), vec3(0.2126, 0.7152, 0.0722));
     if (uLensSoftness > 0.001) {
         vec2 stepUv = uTexelSize * mix(1.5, 9.0, uLensSoftness);
         vec2 halfStep = stepUv * 0.5;
@@ -1769,14 +1795,19 @@ void main() {
         );
     }
 
-    // 5-tap unsharp mask sharpen
+    // 5-tap unsharp mask sharpen — luma-only: the 4-1-4-1-4 detail kernel sums
+    // to 0 (zero average brightness shift) and a single scalar delta is added
+    // equally to R/G/B (hue-neutral; per-channel RGB sharpening fringed colors
+    // on high-contrast edges).
     if (uSharpen > 0.001) {
         vec3 n = sampleCam(uv + vec2(0.0, uTexelSize.y));
         vec3 s = sampleCam(uv - vec2(0.0, uTexelSize.y));
         vec3 e = sampleCam(uv + vec2(uTexelSize.x, 0.0));
         vec3 w = sampleCam(uv - vec2(uTexelSize.x, 0.0));
-        vec3 lap = col * 4.0 - (n + s + e + w);
-        col = clamp(col + lap * (uSharpen * 0.45), 0.0, 1.0);
+        vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+        float lC = dot(col, LW);
+        float lapL = lC * 4.0 - (dot(n, LW) + dot(s, LW) + dot(e, LW) + dot(w, LW));
+        col = clamp(col + vec3(lapL * (uSharpen * 0.45)), 0.0, 1.0);
     }
 
     // Light & WB (phosLit R/B & G/M white-balance multipliers; brightness keeps
@@ -1800,6 +1831,26 @@ void main() {
     col += uWhites * smoothstep(0.65, 1.0, luma) * 0.25;
     col -= uBlacks * smoothstep(0.35, 0.0, luma) * 0.25;
     col = (col - 0.35 * (1.0 - luma)) * (1.0 + uDehaze * 0.30) + 0.35 * (1.0 - luma);
+
+    // Stage 2 Clarity — strictly luminance-only and pre-grade-referenced.
+    // detail = ungraded camera luma (preLightRawLuma) minus ungraded raw blur
+    // luma (uClarityTex); applied as ONE scalar gain on col, so on a flat surface
+    // detail == 0 -> gain == 1 -> ZERO shift to Warmth/Tint/Exposure/Hue.
+    // (Previously this subtracted the raw pre-grade blur from the post-grade col
+    // at Stage 4, re-applying the whole grade and saturating colors.)
+    if (abs(uClarity) > 0.001) {
+        vec2 clarUv = clamp((uv - 0.5) * uContentScale + 0.5, 0.0, 1.0);
+        float blurLuma = dot(max(texture(uClarityTex, clarUv).rgb, 0.0), vec3(0.2126, 0.7152, 0.0722));
+        float detail = preLightRawLuma - blurLuma;
+        float clarLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        // Midtone-weighted, division-free gain: 0 at black/white, peaks at 0.5 midtones
+        float midFactor = clamp(4.0 * (1.0 - clarLuma) * smoothstep(0.02, 0.15, clarLuma), 0.0, 4.0);
+        float clarGain = clamp(1.0 + detail * uClarity * 0.60 * midFactor, 0.25, 2.5);
+        // Keep the Stage-2B headroom (>1.0) intact while the print shoulder is
+        // active so Clarity never re-hard-clips EV/contrast highlights first.
+        float clarCeil = (uHighlightRolloff > 0.001) ? 4.0 : 1.0;
+        col = clamp(col * clarGain, 0.0, clarCeil);
+    }
 
     // Stage 2 upper clamp: at highlightRolloff == 0 this is the exact original
     // [0, 1] clamp (phosLit parity). With the print shoulder active, keep
@@ -1850,44 +1901,42 @@ void main() {
     // AFTER the tone curve, BEFORE the LUT). Blur lives in full content space —
     // remap through this draw's own framing crop (identical transform to
     // sampleCam) so viewfinder and encoder glow land on the same scene point.
-    // Lens Softness is NOT here anymore: it is a Stage-1 neutral camera-space
-    // mix; sharing this thresholded field caused a full-frame tinted wash.
-    // Clarity reads its OWN unthresholded chain (uClarityTex): reading the glow
-    // bright-pass as the low-frequency field left mid/shadow local contrast at
-    // zero, and forcing that chain unthresholded ungated the warm halation add.
-    if (uHalation > 0.001 || uBloom > 0.001 || abs(uClarity) > 0.001) {
+    // Lens Softness is NOT here (Stage-1 neutral camera-space mix); Clarity is
+    // NOT here anymore either (moved to Stage 2 as a luminance-only scalar gain
+    // against its own unthresholded uClarityTex chain). This block only adds
+    // highlight-gated halation/bloom from the 0.78 bright-pass field.
+    if (uHalation > 0.001 || uBloom > 0.001) {
         vec2 blurUv = clamp((uv - 0.5) * uContentScale + 0.5, 0.0, 1.0);
-        if (abs(uClarity) > 0.001) {
-            col += (col - texture(uClarityTex, blurUv).rgb) * (uClarity * 0.6);
+        vec3 blurCol = texture(uBlurTex, blurUv).rgb;
+        // Halation: red-orange scatter added onto the bright-pass field
+        // (phosLit coefficients: vec3(1.0, 0.24, 0.04) * uHalation * 1.15)
+        if (uHalation > 0.001) {
+            col += blurCol * vec3(1.0, 0.24, 0.04) * (uHalation * 1.15);
         }
-        if (uHalation > 0.001 || uBloom > 0.001) {
-            vec3 blurCol = texture(uBlurTex, blurUv).rgb;
-            // Halation: red-orange scatter added onto the bright-pass field
-            // (phosLit coefficients: vec3(1.0, 0.24, 0.04) * uHalation * 1.15)
-            if (uHalation > 0.001) {
-                col += blurCol * vec3(1.0, 0.24, 0.04) * (uHalation * 1.15);
-            }
-            // Bloom: neutral Pro-Mist diffusion (phosLit: glow * uBloom * 0.45)
-            col += blurCol * (uBloom * 0.45);
-        }
+        // Bloom: neutral Pro-Mist diffusion (phosLit: glow * uBloom * 0.45)
+        col += blurCol * (uBloom * 0.45);
         col = clamp(col, 0.0, 1.0);
     }
 
     // 4b. Filmic highlight shoulder (phosLit stage 3b: endpoint-preserving
     // rational roll-off above 0.65 luma, faint warm print tint; AFTER glow,
-    // BEFORE the LUT, so lamps roll into creamy highlights not flat white)
-    if (uHighlightRolloff > 0.001) {
+    // BEFORE the LUT, so lamps roll into creamy highlights not flat white).
+    // Cross-faded OUT as Stage 2B's tanh shoulder takes over: running both at
+    // full strength double-compressed highlights into visible 8-bit banding.
+    // At uHighlightRolloff <= 0.001 neither shoulder runs (phosLit parity).
+    float s4bRoll = uHighlightRolloff * (1.0 - smoothstep(0.0, 0.20, uHighlightRolloff));
+    if (s4bRoll > 0.001) {
         float shoulderLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
         if (shoulderLuma > 0.65) {
             float t = (shoulderLuma - 0.65) / 0.35;
-            float a = uHighlightRolloff * 1.9;
+            float a = s4bRoll * 1.9;
             float cT = t / (1.0 + a * t);
             float c1 = 1.0 / (1.0 + a);
             float hRaw = cT / c1;
             float h = t + (hRaw - t) * smoothstep(0.0, 0.40, t);
             float targetLuma = 0.65 + 0.35 * h;
             col *= targetLuma / max(shoulderLuma, 1e-4);
-            col += vec3(0.014, 0.006, 0.0) * h * uHighlightRolloff;
+            col += vec3(0.014, 0.006, 0.0) * h * s4bRoll;
             col = clamp(col, 0.0, 1.0);
         }
     }
@@ -2006,7 +2055,7 @@ void main() {
         // cell count across viewfinder, 1080p and 4K), midtone bell weight
         // 0.25 + 3*l*(1-l), amplitude 0.42, per-frame seed fract(uTime)*257.
         vec2 gUv = floor(surfUv * (900.0 / gScale));
-        float gSeed = mod(fract(uTime) * 257.0, 4096.0);
+        float gSeed = mod(uTime * 257.0, 4096.0);
         if (uGrainSoftness <= 0.001 && uGrainColor <= 0.001) {
             // Exact monochrome phosLit grain path when new grain params are 0
             float gMono = hash12(gUv + gSeed) - 0.5;
@@ -2091,6 +2140,18 @@ void main() {
 
     // Apply Super 8mm inter-frame dark divider bar before Aspect Gate mask
     col *= frameLineMask;
+
+    // 1-LSB Triangular PDF Dither before 8-bit framebuffer/encoder quantization
+    // (zero-mean, breaks up 8-bit gradient banding on smooth walls). Runs only in
+    // the graded path (uBeforeAfter < 0.5) and BEFORE the Aspect Gate so pure
+    // #000000 gate bars stay exact 0, 0, 0.
+    if (uBeforeAfter < 0.5) {
+        float ditherSeed = mod(uTime * 60.0, 4096.0);
+        float d1 = printHash21(gl_FragCoord.xy + vec2(ditherSeed * 1.37, 0.0));
+        float d2 = printHash21(gl_FragCoord.xy + vec2(0.0, ditherSeed * 2.13) + 17.3);
+        float tpdf = (d1 + d2 - 1.0) / 255.0;
+        col = clamp(col + vec3(tpdf), 0.0, 1.0);
+    }
 
     // 6. Aspect Gate Mask (last stage: identical in viewfinder & MP4)
     if (uAspectGate > 0.0) {
