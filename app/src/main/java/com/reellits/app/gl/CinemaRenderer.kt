@@ -1759,10 +1759,6 @@ void main() {
     // Runs BEFORE chromatic aberration so fringes are never smeared, and
     // uLensSoftness <= 0.001 is a bit-exact no-op (zero extra taps).
     vec3 col = sampleCam(uv);
-    // Ungraded camera-space Rec.709 luma for Clarity: matches uClarityTex (built
-    // from the raw camera feed before any Stage-1/2 processing) and is captured
-    // BEFORE softness/CA/sharpen so Clarity and Sharpen never cross-amplify.
-    float preLightRawLuma = dot(max(col, 0.0), vec3(0.2126, 0.7152, 0.0722));
     if (uLensSoftness > 0.001) {
         vec2 stepUv = uTexelSize * mix(1.5, 9.0, uLensSoftness);
         vec2 halfStep = stepUv * 0.5;
@@ -1810,6 +1806,12 @@ void main() {
         col = clamp(col + vec3(lapL * (uSharpen * 0.45)), 0.0, 1.0);
     }
 
+    // Pre-grade camera luminance for Clarity, captured right after Stage 1
+    // (sampleCam + softness/CA/sharpen) and BEFORE any Stage 2 grading — the
+    // exact same ungraded space as uClarityTex (raw camera blur), so Exposure,
+    // Warmth, Tint, Contrast, Dehaze or a LUT can never leak into Clarity.
+    float rawPreGradeLuma = dot(max(col, 0.0), vec3(0.2126, 0.7152, 0.0722));
+
     // Light & WB (phosLit R/B & G/M white-balance multipliers; brightness keeps
     // reelLit's -1..1 slider mapping since phosLit's uniform range differs)
     col *= exp2(uExposureEv);
@@ -1832,24 +1834,24 @@ void main() {
     col -= uBlacks * smoothstep(0.35, 0.0, luma) * 0.25;
     col = (col - 0.35 * (1.0 - luma)) * (1.0 + uDehaze * 0.30) + 0.35 * (1.0 - luma);
 
-    // Stage 2 Clarity — strictly luminance-only and pre-grade-referenced.
-    // detail = ungraded camera luma (preLightRawLuma) minus ungraded raw blur
-    // luma (uClarityTex); applied as ONE scalar gain on col, so on a flat surface
-    // detail == 0 -> gain == 1 -> ZERO shift to Warmth/Tint/Exposure/Hue.
-    // (Previously this subtracted the raw pre-grade blur from the post-grade col
-    // at Stage 4, re-applying the whole grade and saturating colors.)
+    // Stage 2 Clarity — strict pre-grade, hue-preserving luminance local contrast.
+    // detailLuma compares the ungraded camera luma (rawPreGradeLuma) against the
+    // ungraded raw-camera blur luma (uClarityTex, full-range unthresholded FBO,
+    // sampled in the same content space as sampleCam — never uBlurTex and never
+    // stMatrix'd twice). The signed luminance detail is converted to a single
+    // scalar luma scale applied to col, so RGB chromaticity ratios are preserved
+    // exactly (zero hue/saturation shift). Flat surface: detail 0 -> scale 1.
+    // uClarity == 0 -> block skipped -> exact phosLit parity.
     if (abs(uClarity) > 0.001) {
         vec2 clarUv = clamp((uv - 0.5) * uContentScale + 0.5, 0.0, 1.0);
-        float blurLuma = dot(max(texture(uClarityTex, clarUv).rgb, 0.0), vec3(0.2126, 0.7152, 0.0722));
-        float detail = preLightRawLuma - blurLuma;
-        float clarLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
-        // Midtone-weighted, division-free gain: 0 at black/white, peaks at 0.5 midtones
-        float midFactor = clamp(4.0 * (1.0 - clarLuma) * smoothstep(0.02, 0.15, clarLuma), 0.0, 4.0);
-        float clarGain = clamp(1.0 + detail * uClarity * 0.60 * midFactor, 0.25, 2.5);
-        // Keep the Stage-2B headroom (>1.0) intact while the print shoulder is
-        // active so Clarity never re-hard-clips EV/contrast highlights first.
-        float clarCeil = (uHighlightRolloff > 0.001) ? 4.0 : 1.0;
-        col = clamp(col * clarGain, 0.0, clarCeil);
+        vec3 blurPreGrade = texture(uClarityTex, clarUv).rgb;
+        float blurPreGradeLuma = dot(max(blurPreGrade, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+        float detailLuma = rawPreGradeLuma - blurPreGradeLuma;
+        float curLuma = dot(max(col, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+        float midtoneWeight = smoothstep(0.02, 0.18, curLuma) * (1.0 - smoothstep(0.82, 0.99, curLuma));
+        float targetLuma = max(curLuma + detailLuma * (uClarity * 0.55) * midtoneWeight, 0.0);
+        float lumaScale = clamp(targetLuma / max(curLuma, 1e-4), 0.35, 2.25);
+        col *= lumaScale;
     }
 
     // Stage 2 upper clamp: at highlightRolloff == 0 this is the exact original
