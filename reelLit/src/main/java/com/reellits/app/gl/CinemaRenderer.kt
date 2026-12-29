@@ -1825,8 +1825,14 @@ void main() {
     // exactly 1.0 (0.24 + 4x0.10 + 4x0.06 + 4x0.03): zero brightness gain, zero
     // channel skew; strict mix blend, never additive. uLensSoftness <= 0.001
     // is a bit-exact no-op (plain CA sample only).
-    vec2 caCentered = uv - 0.5;
-    vec2 caOff = caCentered * (dot(caCentered, caCentered) + 0.12) * (uChromaAb * 0.045);
+    vec2 pScale = vec2(1.0, 1.0 / max(uFrameAspect, 1e-4));
+    vec2 caOff = vec2(0.0);
+    if (uChromaAb > 0.001) {
+        vec2 dRaw = (uv - 0.5) * pScale;
+        float cornerLen = max(0.5 * length(pScale), 1e-4);
+        vec2 d = dRaw * (0.7071 / cornerLen);
+        caOff = d * dot(d, d) * (uChromaAb * 0.018) / pScale;
+    }
     vec3 col = sampleCamCA(uv, caOff);
     if (uLensSoftness > 0.001) {
         vec2 soft = (vec2(0.0028) * vec2(1.0, uFrameAspect)) / max(uContentScale, vec2(1e-3));
@@ -1847,10 +1853,11 @@ void main() {
     // equally to R/G/B (hue-neutral; per-channel RGB sharpening fringed colors
     // on high-contrast edges).
     if (uSharpen > 0.001) {
-        vec3 n = sampleCam(uv + vec2(0.0, uTexelSize.y));
-        vec3 s = sampleCam(uv - vec2(0.0, uTexelSize.y));
-        vec3 e = sampleCam(uv + vec2(uTexelSize.x, 0.0));
-        vec3 w = sampleCam(uv - vec2(uTexelSize.x, 0.0));
+        vec2 sharpTexel = uTexelSize / max(uContentScale, vec2(1e-3));
+        vec3 n = sampleCam(uv + vec2(0.0, sharpTexel.y));
+        vec3 s = sampleCam(uv - vec2(0.0, sharpTexel.y));
+        vec3 e = sampleCam(uv + vec2(sharpTexel.x, 0.0));
+        vec3 w = sampleCam(uv - vec2(sharpTexel.x, 0.0));
         vec3 LW = vec3(0.2126, 0.7152, 0.0722);
         float lC = dot(col, LW);
         float lapL = lC * 4.0 - (dot(n, LW) + dot(s, LW) + dot(e, LW) + dot(w, LW));
@@ -2170,15 +2177,14 @@ void main() {
     // Matte Fade (phosLit stage 5d print washout: exposure-like contrast drop
     // across the whole ramp with a +0.10*f black floor — identical at f=1 to
     // the old mix form but with phosLit's exact floor constant)
-    col = col * (1.0 - uFade * 0.14) + (uFade * 0.10);
+    col = col * (1.0 - uFade * 0.24) + (uFade * 0.16);
 
-    // Vignette (phosLit stage 5 falloff shape: distSq * uVignette * 2.4 in
-    // normalized output UV — the same uv region maps to the same pixels in the
-    // viewfinder crop and the encoded frame, so preview and .mp4 match exactly)
+    // Vignette (pixel-isotropic circular corner-normalized falloff matching phosLit)
     if (uVignette > 0.001) {
-        vec2 vigC = surfUv - 0.5;
-        float distSq = dot(vigC, vigC);
-        col *= clamp(1.0 - distSq * uVignette * 2.4, 0.0, 1.0);
+        vec2 vigC = (surfUv - 0.5) * pScale;
+        float cornerSq = max(0.25 * dot(pScale, pScale), 1e-4);
+        float nd = dot(vigC, vigC) / cornerSq;
+        col *= clamp(1.0 - nd * uVignette * 1.2, 0.0, 1.0);
     }
 
     // Temporal Light Flicker

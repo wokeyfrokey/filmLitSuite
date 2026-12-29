@@ -1193,6 +1193,18 @@ class MainActivity : AppCompatActivity() {
                 addParamRow("Intensity", p.intensity, 0f, 1f, 1f) { v ->
                     updateActivePreset(false) { it.copy(intensity = v) }
                 }
+                b.editorContent.addView(TextView(this).apply {
+                    text = getString(R.string.lut_tab_description)
+                    setTextColor(SECONDARY)
+                    textSize = 11.5f
+                    maxLines = 2
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    setPadding(dp(4), 0, dp(4), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(8) }
+                })
             }
             EditorTab.LIGHT -> {
                 addParamRow("Exposure EV", p.exposureEv, -3f, 3f, 0f) { v -> updateActivePreset(false) { it.copy(exposureEv = v) } }

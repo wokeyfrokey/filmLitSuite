@@ -599,6 +599,14 @@ class PhosLitQaSuiteTest {
                 reelRecorder.contains("COLOR_STANDARD_BT709") &&
                     reelRecorder.contains("COLOR_TRANSFER_SDR_VIDEO") &&
                     reelRecorder.contains("COLOR_RANGE_LIMITED"))
+            assertTrue("reelLit CA must match phosLit 0.018 cubic radial formula",
+                reelRenderer.contains("uChromaAb * 0.018"))
+            assertTrue("reelLit Matte Fade must match phosLit 0.24 / 0.16 floor",
+                reelRenderer.contains("uFade * 0.24) + (uFade * 0.16)"))
+            assertTrue("reelLit Vignette must match phosLit nd * uVignette * 1.2",
+                reelRenderer.contains("nd * uVignette * 1.2"))
+            assertTrue("reelLit Sharpen must divide uTexelSize by uContentScale",
+                reelRenderer.contains("sharpTexel = uTexelSize / max(uContentScale, vec2(1e-3))"))
         }
         // Color-science invariants locked in phosLit.
         assertTrue("phosLit shadowGuard must use smoothstep(0.02, 0.18, maxC)",

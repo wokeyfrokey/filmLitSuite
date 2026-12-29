@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lut_tab_description">3D color profile applied independently. Swapping LUTs intentionally keeps your sliders in other tabs unchanged.</string>
+</resources>
