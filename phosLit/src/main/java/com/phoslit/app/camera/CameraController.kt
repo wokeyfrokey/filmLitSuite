@@ -227,6 +227,24 @@ class CameraController(
     private var focusIdleRunnable: Runnable? = null
     private var focusResumeRunnable: Runnable? = null
 
+    fun discoverFrontCameraId(): String? {
+        val ids = try {
+            cameraManager.cameraIdList
+        } catch (_: Exception) {
+            return null
+        }
+        return ids.firstOrNull { id ->
+            val chars = runCatching { cameraManager.getCameraCharacteristics(id) }.getOrNull()
+                ?: return@firstOrNull false
+            if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_FRONT) {
+                return@firstOrNull false
+            }
+            val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@firstOrNull false
+            map.getOutputSizes(ImageFormat.JPEG)?.isNotEmpty() == true ||
+                map.getOutputSizes(ImageFormat.RAW_SENSOR)?.isNotEmpty() == true
+        }
+    }
+
     fun discoverRawLenses(): List<RawLensInfo> {
         val rawCandidates = mutableListOf<Pair<RawLensInfo, Long>>()
         val fallbackCandidates = mutableListOf<Pair<RawLensInfo, Long>>()
@@ -556,6 +574,9 @@ class CameraController(
             manualShutterNs = null
             lastAutoIso = null
             lastAutoShutterNs = null
+            chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)?.let { range ->
+                evCompensationIndex = evCompensationIndex.coerceIn(range.lower, range.upper)
+            }
             onCameraCharacteristicsReady?.invoke()
 
             try {
@@ -777,7 +798,9 @@ class CameraController(
         val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
             ?: return null
         val zoom = currentZoomRatio.coerceAtLeast(1f)
-        val du = 0.5f + (normalizedX.coerceIn(0f, 1f) - 0.5f) / zoom
+        val isFront = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        val effX = if (isFront) 1f - normalizedX.coerceIn(0f, 1f) else normalizedX.coerceIn(0f, 1f)
+        val du = 0.5f + (effX - 0.5f) / zoom
         val dv = 0.5f + (normalizedY.coerceIn(0f, 1f) - 0.5f) / zoom
         val w = array.width()
         val h = array.height()
@@ -1368,7 +1391,9 @@ class CameraController(
 
     private fun computeJpegOrientation(chars: CameraCharacteristics, displayRotationDegrees: Int): Int {
         val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        return ((sensor - displayRotationDegrees) % 360 + 360) % 360
+        val facing = chars.get(CameraCharacteristics.LENS_FACING)
+        val sign = if (facing == CameraCharacteristics.LENS_FACING_FRONT) 1 else -1
+        return ((sensor + displayRotationDegrees * sign) % 360 + 360) % 360
     }
 
     private fun onJpegAvailable(image: Image) {

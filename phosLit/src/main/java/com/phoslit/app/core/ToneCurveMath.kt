@@ -29,22 +29,30 @@ object ToneCurveMath {
         while (i + 1 < points.size && pairs.size < MAX_POINTS) {
             val x = points[i]
             val y = points[i + 1]
-            // NaN survives coerceIn; drop hostile control points outright so a
-            // corrupt curve can never poison a uniform.
-            if (!x.isNaN() && !y.isNaN()) pairs += x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+            // Non-finite values survive coerceIn; drop hostile control points
+            // outright so a corrupt curve can never poison a uniform.
+            if (x.isFinite() && y.isFinite()) pairs += x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
             i += 2
         }
         if (pairs.size < 2) return floatArrayOf(0f, 0f, 1f, 1f)
         pairs.sortBy { it.first }
-        // Enforce strictly increasing x.
-        for (j in 1 until pairs.size) {
-            if (pairs[j].first <= pairs[j - 1].first) {
-                pairs[j] = min(pairs[j - 1].first + MIN_DX, 1f) to pairs[j].second
-            }
+        // Pin endpoints and enforce strictly increasing interior x with forward+backward pass.
+        pairs[0] = 0f to pairs[0].second
+        pairs[pairs.lastIndex] = 1f to pairs[pairs.lastIndex].second
+        for (j in 1 until pairs.lastIndex) {
+            val maxX = 1f - MIN_DX * (pairs.lastIndex - j)
+            val minX = min(pairs[j - 1].first + MIN_DX, maxX)
+            pairs[j] = pairs[j].first.coerceIn(minX, maxX) to pairs[j].second
+        }
+        for (j in pairs.lastIndex - 1 downTo 1) {
+            val maxX = pairs[j + 1].first - MIN_DX
+            val minX = min(MIN_DX * j, maxX)
+            val x = min(pairs[j].first, maxX).coerceAtLeast(minX)
+            pairs[j] = x to pairs[j].second
         }
         val out = FloatArray(pairs.size * 2)
         pairs.forEachIndexed { j, (x, y) ->
-            out[j * 2] = if (j == 0) 0f else if (j == pairs.lastIndex) 1f else x
+            out[j * 2] = x
             out[j * 2 + 1] = y
         }
         return out
@@ -52,13 +60,14 @@ object ToneCurveMath {
 
     /** Evaluate the monotone cubic through [points] (already [sanitize]d) at [x]. */
     fun evaluate(points: FloatArray, x: Float): Float {
+        if (!x.isFinite()) return 0f
         val n = points.size / 2
-        if (n < 2) return x
+        if (n < 2) return x.coerceIn(0f, 1f)
         val cx = FloatArray(n)
         val cy = FloatArray(n)
         for (i in 0 until n) {
             cx[i] = points[i * 2]
-            cy[i] = points[i * 2 + 1]
+            cy[i] = if (points[i * 2 + 1].isFinite()) points[i * 2 + 1].coerceIn(0f, 1f) else 0f
         }
         val xi = x.coerceIn(0f, 1f)
         if (xi <= cx[0]) return cy[0]
@@ -103,7 +112,7 @@ object ToneCurveMath {
             (t3 - 2f * t2 + t) * h * m[seg] +
             (-2f * t3 + 3f * t2) * cy[seg + 1] +
             (t3 - t2) * h * m[seg + 1]
-        return y.coerceIn(0f, 1f)
+        return if (y.isFinite()) y.coerceIn(0f, 1f) else xi
     }
 
     /**

@@ -423,6 +423,22 @@
 
     </LinearLayout>
 
+    <!-- Frosted circular front/rear camera flip button aligned with lensSwitcherContainer -->
+    <ImageButton
+        android:id="@+id/btnFlipCamera"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_flip_button"
+        android:contentDescription="Flip camera"
+        android:elevation="6dp"
+        android:scaleType="center"
+        android:src="@drawable/ic_flip_camera"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/previewContainer"
+        app:layout_constraintEnd_toEndOf="@id/previewContainer" />
+
     <!-- Lower-35% One-Handed Thumb Deck (hard-capped so PRESET_EDITOR sliders can
          never expand over the preview carousel, even on very tall screens). -->
     <FrameLayout
@@ -430,6 +446,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/phos_black"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:paddingTop="8dp"
         android:paddingBottom="14dp"
         app:layout_constrainedHeight="true"
@@ -443,6 +461,8 @@
             android:id="@+id/cameraControlsGroup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:visibility="visible">
 
@@ -558,7 +578,8 @@
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvPresets"
                 android:layout_width="match_parent"
-                android:layout_height="84dp"
+                android:layout_height="90dp"
+                android:clipChildren="false"
                 android:clipToPadding="false"
                 android:overScrollMode="never"
                 android:paddingHorizontal="16dp" />

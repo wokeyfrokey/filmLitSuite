@@ -365,9 +365,9 @@ object PresetArchive {
         val rawGrainSize = json.optDouble("grainSize", if (fromReelLit) 0.5 else 1.0).toFloat()
             .nanOr(if (fromReelLit) 0.5f else 1.0f)
 
-        val effContrast = if (fromReelLit) (1.0f + rawContrast * 0.55f).coerceIn(0.5f, 1.5f) else rawContrast
+        val effContrast = if (fromReelLit) (1.0f + rawContrast).coerceIn(0.5f, 1.5f) else rawContrast
         val effSat = if (fromReelLit) (1.0f + rawSat).coerceIn(0f, 2f) else rawSat
-        val effGrainSize = if (fromReelLit) (rawGrainSize * 2.0f).coerceIn(0.5f, 2.5f) else rawGrainSize
+        val effGrainSize = if (fromReelLit) (0.5f + rawGrainSize * 2.0f).coerceIn(0.5f, 2.5f) else rawGrainSize
 
         return LookParams(
             // The cube name lives in the JSON metadata but the on-disk file may

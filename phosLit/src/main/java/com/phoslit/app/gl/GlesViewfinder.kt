@@ -89,6 +89,11 @@ class GlesViewfinder(context: Context) : ViewfinderRenderer {
         glView.requestRender()
     }
 
+    override fun setMirrorX(mirrored: Boolean) {
+        renderer.setMirrorX(mirrored)
+        glView.requestRender()
+    }
+
     override fun setCompareSplit(x: Float) {
         renderer.setCompareSplit(x)
         glView.requestRender()

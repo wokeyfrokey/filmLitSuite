@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
@@ -157,6 +158,11 @@ class MainActivity : AppCompatActivity() {
     private var activeLutForBake: CubeLut? = null
     private var captureMode = CaptureMode.RAW_PLUS_FILM
     private var aspectRatio = AspectRatio.RATIO_4_3
+    private var frontCameraId: String? = null
+    private var isFrontCamera: Boolean = false
+    private var lastRearCameraId: String? = null
+    private var lastRearZoomIndex: Int = 0
+    private var captureInFlight: Boolean = false
 
     /** Tap-to-focus reticle overlay on the live page (viewfinder-only chrome). */
     private var focusReticle: com.phoslit.app.ui.views.FocusReticleView? = null
@@ -165,6 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Open mini-gallery dialog, tracked so a completed delete can close it. */
     private var galleryDialog: Dialog? = null
+    private var deleteConfirmDialog: Dialog? = null
 
     /** uptimeMillis of the last ORIGINAL bypass release (focus-tap suppression). */
     private var lastBypassExitMs = 0L
@@ -278,6 +285,9 @@ class MainActivity : AppCompatActivity() {
             rawEncoder = rawEncoder,
             onCaptureSaved = { fileName, success, detail ->
                 runOnUiThread {
+                    captureInFlight = false
+                    binding.btnFlipCamera.isEnabled = true
+                    binding.btnFlipCamera.alpha = 1f
                     if (fileName.isBlank()) {
                         showStatusPill(if (success) "Capture started" else "Capture failed: $detail")
                     } else if (fileName.endsWith(".jpg")) {
@@ -326,10 +336,12 @@ class MainActivity : AppCompatActivity() {
         setupShutterDeck()
         setupInlineEditor()
 
-        // Native-style back stack: the editor is a dock state, not an activity —
-        // back closes the editor first, only then leaves the camera.
+        // Native-style back stack: exit jiggle mode first, then close editor,
+        // only then leave the camera.
         onBackPressedDispatcher.addCallback(this) {
-            if (isEditorOpen) {
+            if (::presetAdapter.isInitialized && presetAdapter.isDeleteMode) {
+                exitDeleteMode()
+            } else if (isEditorOpen) {
                 closeInlineEditor(discardChanges = true)
             } else {
                 isEnabled = false
@@ -358,6 +370,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        exitDeleteMode()
+        deleteConfirmDialog?.dismiss()
+        deleteConfirmDialog = null
         clearAfLockOverlay()
         cameraController.close()
         viewfinder.onPause()
@@ -365,6 +380,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        deleteConfirmDialog?.dismiss()
+        deleteConfirmDialog = null
         statusHideJob?.cancel()
         previewGrader?.shutdown()
         previewGrader = null
@@ -858,6 +875,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun exitDeleteMode() {
+        if (::presetAdapter.isInitialized && presetAdapter.isDeleteMode) {
+            presetAdapter.isDeleteMode = false
+        }
+    }
+
     private fun setupPresetCarousel() {
         presetAdapter = PresetAdapter(
             onPresetClick = { template, isAlreadyActive ->
@@ -875,12 +898,141 @@ class MainActivity : AppCompatActivity() {
                 templates = templateStore.upsertTemplate(created)
                 selectTemplate(created)
                 openInlineEditor(created)
-            }
+            },
+            isBuiltIn = { templateStore.isBuiltInId(it) },
+            onEnterDeleteMode = { presetAdapter.isDeleteMode = true },
+            onExitDeleteMode = { exitDeleteMode() },
+            onBlockedBuiltInLongPress = { showStatusPill("Built-in film stocks cannot be deleted") },
+            onRequestDeletePreset = { showDeletePresetConfirmDialog(it) }
         )
 
+        binding.rvPresets.itemAnimator = null
         binding.rvPresets.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvPresets.adapter = presetAdapter
+    }
+
+    private fun showDeletePresetConfirmDialog(template: FilmTemplate) {
+        deleteConfirmDialog?.dismiss()
+        val d = resources.displayMetrics.density
+        val dialog = Dialog(this)
+        deleteConfirmDialog = dialog
+        dialog.setOnDismissListener { if (deleteConfirmDialog === dialog) deleteConfirmDialog = null }
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 16f * d
+                setColor(Color.parseColor("#1C1C1E"))
+                setStroke((1f * d).roundToInt(), Color.parseColor("#26FFFFFF"))
+            }
+            layoutParams = ViewGroup.LayoutParams(
+                (290f * d).roundToInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val textPadH = (20f * d).roundToInt()
+        val titleView = TextView(this).apply {
+            text = "Delete \"${template.name}\"?"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(textPadH, (20f * d).roundToInt(), textPadH, (8f * d).roundToInt())
+        }
+        val bodyView = TextView(this).apply {
+            text = "This preset will be deleted forever. This action cannot be undone."
+            textSize = 13f
+            setTextColor(Color.parseColor("#A1A1A6"))
+            gravity = Gravity.CENTER
+            setPadding(textPadH, 0, textPadH, (18f * d).roundToInt())
+        }
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#1FFFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1f * d).roundToInt()
+            )
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val btnCancel = TextView(this).apply {
+            text = "Cancel"
+            textSize = 14f
+            setTextColor(Color.parseColor("#A1A1A6"))
+            gravity = Gravity.CENTER
+            minHeight = (48f * d).roundToInt()
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val vDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#1FFFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(
+                (1f * d).roundToInt(),
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        val btnDelete = TextView(this).apply {
+            text = "Delete Forever"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FF3B30"))
+            gravity = Gravity.CENTER
+            minHeight = (48f * d).roundToInt()
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                performPermanentPresetDelete(template)
+                dialog.dismiss()
+            }
+        }
+        btnRow.addView(btnCancel)
+        btnRow.addView(vDivider)
+        btnRow.addView(btnDelete)
+        card.addView(titleView)
+        card.addView(bodyView)
+        card.addView(divider)
+        card.addView(btnRow)
+        dialog.setContentView(card)
+        dialog.show()
+    }
+
+    private fun performPermanentPresetDelete(template: FilmTemplate) {
+        val deletedIndex = templates.indexOfFirst { it.id == template.id }
+        if (!templateStore.deletePreset(template.id)) {
+            showStatusPill("Built-in film stocks cannot be deleted")
+            return
+        }
+        templates = templateStore.loadTemplates()
+        if (templates.isEmpty()) {
+            exitDeleteMode()
+            return
+        }
+        if (isEditorOpen && (draftTemplate?.id == template.id || activeTemplate?.id == template.id)) {
+            isEditorOpen = false
+            draftTemplate = null
+            undoStack.clear()
+            redoStack.clear()
+            showDock(editor = false)
+        }
+        if (activeTemplate?.id == template.id) {
+            val fallbackIndex = (deletedIndex - 1).coerceAtLeast(0).coerceAtMost(templates.lastIndex)
+            selectTemplate(templates[fallbackIndex])
+        } else {
+            presetAdapter.submitList(templates, activeTemplate?.id)
+        }
+        if (!presetAdapter.hasDeletablePresets()) {
+            exitDeleteMode()
+        }
+        showStatusPill("Deleted ${template.name}")
     }
 
     private fun setupShutterDeck() {
@@ -890,12 +1042,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnShutter.setOnClickListener {
+            exitDeleteMode()
+            val lut = activeLutForBake ?: identityLut ?: return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            captureInFlight = true
+            binding.btnFlipCamera.isEnabled = false
+            binding.btnFlipCamera.alpha = 0.35f
             triggerShutterFlash()
             cameraController.capture(
                 mode = captureMode,
                 look = currentLookParams(),
-                lut = activeLutForBake ?: identityLut ?: return@setOnClickListener,
+                lut = lut,
                 displayRotationDegrees = displayRotationDegrees(),
                 aspectRatio = aspectRatio
             )
@@ -903,6 +1060,7 @@ class MainActivity : AppCompatActivity() {
         MotionSpec.attachPressScale(binding.btnShutter)
 
         binding.btnQuickImportLut.setOnClickListener {
+            exitDeleteMode()
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             importCubeLauncher.launch(arrayOf("*/*"))
         }
@@ -2475,6 +2633,7 @@ class MainActivity : AppCompatActivity() {
     private fun showDock(editor: Boolean) {
         val d = resources.displayMetrics.density
         if (editor) {
+            exitDeleteMode()
             if (binding.editorSheet.visibility == View.VISIBLE) return
             binding.cameraControlsGroup.animate().cancel()
             binding.cameraControlsGroup.animate()
@@ -2509,6 +2668,7 @@ class MainActivity : AppCompatActivity() {
             setSplitCompare(false)
             binding.topEndOverlay.visibility = View.VISIBLE
             binding.lensSwitcherContainer.animate().cancel()
+            binding.btnFlipCamera.visibility = View.GONE
             binding.lensSwitcherContainer.animate()
                 .alpha(0f)
                 .setInterpolator(MotionSpec.SPRING)
@@ -2556,40 +2716,43 @@ class MainActivity : AppCompatActivity() {
             binding.btnPagerNext.visibility = View.GONE
             binding.tvSceneBadge.visibility = View.GONE
             binding.pagerDotsPill.visibility = View.GONE
+            binding.btnFlipCamera.visibility = if (frontCameraId != null) View.VISIBLE else View.GONE
             binding.lensSwitcherContainer.animate().cancel()
-            binding.lensSwitcherContainer.visibility = View.VISIBLE
+            binding.lensSwitcherContainer.visibility = if (!isFrontCamera) View.VISIBLE else View.GONE
             binding.lensSwitcherContainer.alpha = 1f
         }
     }
 
     private fun duplicateActiveDraft() {
         val source = draftTemplate ?: activeTemplate ?: return
-        val copy = source.copy(
-            id = templateStore.createNewTemplate(templates.size).id,
-            name = "${source.name} copy"
-        )
+        val typedName = binding.etPresetName.text?.toString()?.trim().orEmpty().ifBlank { source.name }
+        val existingIds = templates.map { it.id }.toSet()
+        var newId = templateStore.createNewTemplate(templates.size).id
+        while (newId in existingIds) {
+            newId = java.util.UUID.randomUUID().toString()
+        }
+        val dupName = TemplateStore.nextDuplicateName(typedName, templates.map { it.name })
+        val copy = source.deepCopy(id = newId, name = dupName)
         templates = templateStore.upsertTemplate(copy)
         draftTemplate = copy
         activeTemplate = copy
         selectTemplate(copy)
         openInlineEditor(copy)
+        binding.rvPresets.scrollToPosition(templates.lastIndex.coerceAtLeast(0))
         showStatusPill("Duplicated to ${copy.name}")
     }
 
     private fun deleteActivePreset() {
         val target = draftTemplate ?: activeTemplate ?: return
+        if (templateStore.isBuiltInId(target.id)) {
+            showStatusPill("Built-in film stocks cannot be deleted")
+            return
+        }
         if (templates.size <= 1) {
             showStatusPill("Cannot delete the last preset")
             return
         }
-        val remaining = templates.filterNot { it.id == target.id }.toMutableList()
-        templateStore.saveTemplates(remaining)
-        templates = remaining
-        isEditorOpen = false
-        draftTemplate = null
-        showDock(editor = false)
-        selectTemplate(remaining.first())
-        showStatusPill("Deleted ${target.name}")
+        showDeletePresetConfirmDialog(target)
     }
 
     private fun updateDraftLook(transform: FilmTemplate.() -> FilmTemplate) {
@@ -2868,6 +3031,10 @@ class MainActivity : AppCompatActivity() {
         val x = event.rawX - pageLoc[0]
         val y = event.rawY - pageLoc[1]
         if (x < 0f || y < 0f || x >= page.width || y >= page.height) return
+        if (::presetAdapter.isInitialized && presetAdapter.isDeleteMode) {
+            exitDeleteMode()
+            return
+        }
         if (isEditorOpen &&
             (isTapOnVisible(binding.btnPagerPrev, event.rawX, event.rawY) ||
                 isTapOnVisible(binding.btnPagerNext, event.rawX, event.rawY))
@@ -2886,6 +3053,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestViewfinderAfLock(event: MotionEvent) {
         if (isEditorOpen || gestureMultiPointer || beforeAfterBypass || splitDragging) return
+        if (::presetAdapter.isInitialized && presetAdapter.isDeleteMode) return
         if (android.os.SystemClock.uptimeMillis() - lastBypassExitMs < 400L) return
         val page = carouselPages[0] ?: return
         if (page.width == 0 || page.height == 0) return
@@ -2973,6 +3141,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun initializeLensesAndOpenCamera() {
         rawLenses = cameraController.discoverRawLenses()
+        frontCameraId = cameraController.discoverFrontCameraId()
+        binding.btnFlipCamera.visibility = if (frontCameraId != null && !isEditorOpen) View.VISIBLE else View.GONE
+        binding.btnFlipCamera.setOnClickListener { view ->
+            if (captureInFlight || frontCameraId == null) return@setOnClickListener
+            exitDeleteMode()
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            view.animate().rotationBy(180f).setDuration(240L).start()
+            clearAfLockOverlay()
+            if (!isFrontCamera) {
+                lastRearCameraId = selectedCameraId
+                lastRearZoomIndex = selectedZoomIndex
+                isFrontCamera = true
+                selectedCameraId = frontCameraId
+                binding.lensSwitcherContainer.visibility = View.GONE
+            } else {
+                isFrontCamera = false
+                selectedCameraId = lastRearCameraId ?: zoomSteps.getOrNull(lastRearZoomIndex)?.cameraId
+                selectedZoomIndex = lastRearZoomIndex
+                binding.lensSwitcherContainer.visibility = if (zoomSteps.size > 1) View.VISIBLE else View.GONE
+            }
+            viewfinder.setMirrorX(isFrontCamera)
+            openSelectedCameraIfReady()
+        }
         val profile = cameraController.deviceProfile
         if (rawLenses.isEmpty()) {
             showStatusPill(
@@ -3104,7 +3295,7 @@ class MainActivity : AppCompatActivity() {
     private fun openSelectedCameraIfReady() {
         val camId = selectedCameraId ?: return
         val configurer = configurePreviewSurface ?: return
-        val zoom = zoomSteps.getOrNull(selectedZoomIndex)?.zoomRatio ?: 1f
+        val zoom = if (isFrontCamera) 1f else (zoomSteps.getOrNull(selectedZoomIndex)?.zoomRatio ?: 1f)
         cameraController.open(camId, zoom, configurer)
         // Characteristics load asynchronously on the camera bg thread; refresh EV controls shortly after.
         binding.root.postDelayed({ refreshHardwareExposureUi() }, 400L)

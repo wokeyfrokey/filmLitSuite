@@ -657,9 +657,9 @@ class PhosLitQaSuiteTest {
         assertEquals(0.45f, imported.colorDensity, 1e-4f)
         assertEquals(0.55f, imported.grainSoftness, 1e-4f)
         assertEquals(0.35f, imported.grainColor, 1e-4f)
-        assertEquals(1.077f, imported.contrast, 1e-3f)
+        assertEquals(1.14f, imported.contrast, 1e-3f)
         assertEquals(1.0f, imported.saturation, 1e-4f)
-        assertEquals(0.72f, imported.grainSize, 1e-4f)
+        assertEquals(1.22f, imported.grainSize, 1e-4f)
         assertEquals(200f, imported.splitShadowHue, 1e-3f)
         assertEquals(0.19f, imported.splitShadowSat, 1e-4f)
         assertEquals(0.1f, imported.hslHue[0], 1e-4f)
@@ -791,6 +791,67 @@ class PhosLitQaSuiteTest {
 
         assertTrue("OffscreenFilmBaker must not reference FocusReticleView",
             !phosBaker.contains("FocusReticleView"))
+    }
+
+    @Test
+    fun thirtyFiveMmPierceSeededWithCrossAppParity() {
+        val pierce = com.phoslit.app.templates.TemplateStore.BuiltinPresets.all()
+            .firstOrNull { it.id == "35mm_pierce" }
+        assertTrue("35mm_pierce must be seeded in phosLit BuiltinPresets", pierce != null)
+        pierce!!
+        assertEquals("35mm Pierce", pierce.name)
+        assertEquals(0.58f, pierce.intensity, 1e-4f)
+        assertEquals(1.16f, pierce.contrast, 1e-4f)
+        assertEquals(-0.10f, pierce.blacks, 1e-4f)
+        assertEquals(0.14f, pierce.clarity, 1e-4f)
+        assertEquals(0.48f, pierce.highlightRolloff, 1e-4f)
+        assertEquals(0.52f, pierce.colorDensity, 1e-4f)
+        assertEquals(1.04f, pierce.saturation, 1e-4f)
+        assertEquals(192f, pierce.splitShadowHue, 1e-4f)
+        assertEquals(0.14f, pierce.splitShadowSat, 1e-4f)
+        assertEquals(38f, pierce.splitHighlightHue, 1e-4f)
+        assertEquals(0.12f, pierce.splitHighlightSat, 1e-4f)
+        assertEquals(0.08f, pierce.splitBalance, 1e-4f)
+        assertEquals(0.36f, pierce.halation, 1e-4f)
+        assertEquals(0.16f, pierce.bloom, 1e-4f)
+        assertEquals(0.28f, pierce.grain, 1e-4f)
+        assertEquals(0.86f, pierce.grainSize, 1e-4f)
+        assertEquals(0.50f, pierce.grainSoftness, 1e-4f)
+        assertEquals(0.32f, pierce.grainColor, 1e-4f)
+        assertEquals(0.05f, pierce.fade, 1e-4f)
+        assertEquals(0.22f, pierce.vignette, 1e-4f)
+        assertEquals(0.12f, pierce.lensSoftness, 1e-4f)
+        assertEquals(0.08f, pierce.chromaAberration, 1e-4f)
+        assertEquals(10, pierce.curveLuma.size)
+        assertEquals(8, pierce.hslHue.size)
+
+        val reelSrcDir = findReelSrcDir()
+        if (reelSrcDir != null) {
+            val reelStore = File(reelSrcDir, "main/java/com/reellits/app/templates/TemplateStore.kt")
+                .readText().replace("\r\n", "\n")
+            for (token in listOf(
+                """id = "35mm_pierce"""",
+                """name = "35mm Pierce"""",
+                "intensity = 0.58f",
+                "contrast = 0.16f",
+                "colorDensity = 0.52f",
+                "highlightRolloff = 0.48f",
+                "grainSize = 0.18f",
+                "halation = 0.36f",
+                "bloom = 0.16f",
+                "fade = 0.05f",
+                "vignette = 0.22f",
+                "sharpen = 0.08f",
+                "lensSoftness = 0.12f",
+                "chromaAberration = 0.08f",
+                "gateWeave = 0.06f",
+                "flicker = 0.04f",
+                "AspectGate.ACADEMY_1_85",
+                "CURRENT_SEED_VERSION = 7"
+            )) {
+                assertTrue("reelLit TemplateStore missing $token", reelStore.contains(token))
+            }
+        }
     }
 
     // ------------------------------------------------------------------ utils

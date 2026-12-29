@@ -89,6 +89,18 @@ data class FilmTemplate(
             com.phoslit.app.core.ToneCurveMath.isIdentity(curveGreen) &&
             com.phoslit.app.core.ToneCurveMath.isIdentity(curveBlue)
 
+    fun deepCopy(id: String = this.id, name: String = this.name): FilmTemplate = copy(
+        id = id,
+        name = name,
+        hslHue = hslHue.copyOf(),
+        hslSat = hslSat.copyOf(),
+        hslLum = hslLum.copyOf(),
+        curveLuma = curveLuma.copyOf(),
+        curveRed = curveRed.copyOf(),
+        curveGreen = curveGreen.copyOf(),
+        curveBlue = curveBlue.copyOf()
+    )
+
     fun toLookParams(): LookParams = LookParams(
         lutFileName = lutFileName,
         intensity = intensity,
@@ -344,6 +356,19 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
         }
         saveTemplates(list)
         return list
+    }
+
+    fun isBuiltInId(presetId: String): Boolean = BUILTIN_IDS.contains(presetId)
+
+    fun deletePreset(presetId: String): Boolean {
+        if (isBuiltInId(presetId)) return false
+        val list = loadTemplates()
+        if (list.size <= 1) return false
+        val index = list.indexOfFirst { it.id == presetId }
+        if (index < 0) return false
+        list.removeAt(index)
+        saveTemplates(list)
+        return true
     }
 
     fun createNewTemplate(existingCount: Int): FilmTemplate {
@@ -760,6 +785,62 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
             grainColor = 0.35f,
             fade = 0.10f,
             vignette = 0.24f
+        ),
+        FilmTemplate(
+            id = "35mm_pierce",
+            name = "35mm Pierce",
+            iconKey = PresetIcon.PRISM.key,
+            accentHex = "#E85D2A",
+            lutFileName = "builtin:matinee_35",
+            intensity = 0.58f,
+            exposureEv = 0.0f,
+            warmth = 0.06f,
+            tint = 0.01f,
+            contrast = 1.16f,
+            highlights = -0.08f,
+            shadows = -0.04f,
+            whites = 0.04f,
+            blacks = -0.10f,
+            clarity = 0.14f,
+            dehaze = 0.05f,
+            highlightRolloff = 0.48f,
+            curveLuma = floatArrayOf(
+                0.00f, 0.02f,
+                0.22f, 0.19f,
+                0.52f, 0.52f,
+                0.80f, 0.83f,
+                1.00f, 0.97f
+            ),
+            colorDensity = 0.52f,
+            vibrance = 0.10f,
+            saturation = 1.04f,
+            splitShadowHue = 192f,
+            splitShadowSat = 0.14f,
+            splitHighlightHue = 38f,
+            splitHighlightSat = 0.12f,
+            splitBalance = 0.08f,
+            hslHue = floatArrayOf(
+                -4f / 30f, -2f / 30f, -6f / 30f, 8f / 30f,
+                4f / 30f, -6f / 30f, 0f, 0f
+            ),
+            hslSat = floatArrayOf(
+                0.08f, 0.04f, 0.06f, -0.06f,
+                0.06f, -0.08f, 0f, 0f
+            ),
+            hslLum = floatArrayOf(
+                -0.10f, -0.04f, -0.02f, -0.08f,
+                -0.08f, -0.10f, 0f, 0f
+            ),
+            halation = 0.36f,
+            bloom = 0.16f,
+            grain = 0.28f,
+            grainSize = 0.86f,
+            grainSoftness = 0.50f,
+            grainColor = 0.32f,
+            fade = 0.05f,
+            vignette = 0.22f,
+            lensSoftness = 0.12f,
+            chromaAberration = 0.08f
         )
     )
     }
@@ -771,8 +852,26 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
         private const val KEY_TEMPLATES_JSON = "templates_json"
         // v4: re-runs the one-time append so migrated installs receive the
         // Storybook Pastel Cinema pack (user presets are never touched).
-        private const val KEY_BUILTIN_PACK_MIGRATED = "builtin_pack_migrated_v5"
-        // v6: adds HK 1986 Print and refreshes curated built-in recipes (user presets untouched).
-        private const val KEY_BUILTIN_RECIPES_REFRESHED = "builtin_recipes_refresh_v6"
+        private const val KEY_BUILTIN_PACK_MIGRATED = "builtin_pack_migrated_v6"
+        // v7: adds 35mm Pierce alongside HK 1986 Print (user presets untouched).
+        private const val KEY_BUILTIN_RECIPES_REFRESHED = "builtin_recipes_refresh_v7"
+        private val BUILTIN_IDS: Set<String> by lazy {
+            BuiltinPresets.all().map { it.id }.toSet()
+        }
+        private val COPY_SUFFIX_REGEX = Regex("\\s+Copy(?:\\s+\\d+)?$", RegexOption.IGNORE_CASE)
+
+        fun nextDuplicateName(baseName: String, existingNames: Collection<String>): String {
+            val trimmed = baseName.trim().ifBlank { "Preset" }
+            val root = trimmed.replace(COPY_SUFFIX_REGEX, "").ifBlank { trimmed }
+            val taken = existingNames.map { it.trim().lowercase() }.toSet()
+            val first = "$root Copy"
+            if (first.lowercase() !in taken) return first
+            var n = 2
+            while (true) {
+                val candidate = "$root Copy $n"
+                if (candidate.lowercase() !in taken) return candidate
+                n++
+            }
+        }
     }
 }

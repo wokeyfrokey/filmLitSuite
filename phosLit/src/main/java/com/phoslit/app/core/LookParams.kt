@@ -8,7 +8,7 @@ import kotlin.math.abs
  * Hostile JSON ("NaN" strings, bare NaN tokens) or typed pill text must be
  * neutralized to the field's neutral value before range clamping.
  */
-internal fun Float.nanOr(neutral: Float): Float = if (isNaN()) neutral else this
+internal fun Float.nanOr(neutral: Float): Float = if (!isFinite()) neutral else this
 
 /**
  * Non-destructive "look" parameters applied live in the GLES composite shader
@@ -179,15 +179,7 @@ data class LookParams(
         abs(splitShadowSat) < 0.002f && abs(splitHighlightSat) < 0.002f
 
     private fun clampBandArray(values: FloatArray): FloatArray {
-        var dirty = false
-        for (v in values) {
-            if (v < -1f || v > 1f || v.isNaN()) {
-                dirty = true
-                break
-            }
-        }
-        if (!dirty) return values
-        return FloatArray(HSL_BANDS) { i -> values.getOrElse(i) { 0f }.coerceIn(-1f, 1f) }
+        return FloatArray(HSL_BANDS) { i -> values.getOrElse(i) { 0f }.nanOr(0f).coerceIn(-1f, 1f) }
     }
 
     companion object {

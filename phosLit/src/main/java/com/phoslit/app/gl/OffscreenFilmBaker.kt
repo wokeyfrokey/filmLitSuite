@@ -70,6 +70,7 @@ class OffscreenFilmBaker {
     private var compositeProgram = 0
 
     private var thresholdCameraTexLoc = -1
+    private var thresholdMirrorXLoc = -1
     private var thresholdTexMatrixLoc = -1
     private var thresholdOnLoc = -1
     private var thresholdExposureEvLoc = -1
@@ -87,6 +88,7 @@ class OffscreenFilmBaker {
     private var blurTexelStepLoc = -1
     private var compositeTexMatrixLoc = -1
     private var compositeCameraTexLoc = -1
+    private var compositeMirrorXLoc = -1
     private var compositeHalationTexLoc = -1
     private var compositeHalationMidTexLoc = -1
     private var compositeHalationWideTexLoc = -1
@@ -435,6 +437,7 @@ class OffscreenFilmBaker {
         compositeProgram = linkProgram(LutRenderer.CAMERA_VERTEX_SHADER, LutRenderer.COMPOSITE_FRAGMENT_BAKER_SHADER)
 
         thresholdCameraTexLoc = GLES30.glGetUniformLocation(thresholdProgram, "uCameraTex")
+        thresholdMirrorXLoc = GLES30.glGetUniformLocation(thresholdProgram, "uMirrorX")
         thresholdTexMatrixLoc = GLES30.glGetUniformLocation(thresholdProgram, "uTexMatrix")
         thresholdOnLoc = GLES30.glGetUniformLocation(thresholdProgram, "uThresholdOn")
         thresholdExposureEvLoc = GLES30.glGetUniformLocation(thresholdProgram, "uExposureEv")
@@ -452,6 +455,7 @@ class OffscreenFilmBaker {
         blurTexelStepLoc = GLES30.glGetUniformLocation(blurProgram, "uTexelStep")
         compositeTexMatrixLoc = GLES30.glGetUniformLocation(compositeProgram, "uTexMatrix")
         compositeCameraTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uCameraTex")
+        compositeMirrorXLoc = GLES30.glGetUniformLocation(compositeProgram, "uMirrorX")
         compositeHalationTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationTex")
         compositeHalationMidTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationMidTex")
         compositeHalationWideTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationWideTex")
@@ -643,6 +647,7 @@ class OffscreenFilmBaker {
                 GLES30.glViewport(0, 0, glowW, glowH)
                 GLES30.glUseProgram(thresholdProgram)
                 GLES30.glUniform1f(thresholdOnLoc, 1f)
+                GLES30.glUniform1f(thresholdMirrorXLoc, 0f)
                 GLES30.glUniformMatrix4fv(thresholdTexMatrixLoc, 1, false, texMatrix, 0)
                 bindThresholdToneUniforms(look)
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -787,6 +792,7 @@ class OffscreenFilmBaker {
                 GLES30.glUniform1f(compositeGrainSoftnessLoc, look.grainSoftness.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeGrainColorLoc, look.grainColor.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeBypassLoc, 0f)
+                GLES30.glUniform1f(compositeMirrorXLoc, 0f)
                 // The DaVinci split wipe is a viewfinder-only comparison tool:
                 // exports (and carousel scene bakes) always render the full frame.
                 GLES30.glUniform1f(compositeCompareSplitLoc, -1f)

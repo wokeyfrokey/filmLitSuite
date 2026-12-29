@@ -121,6 +121,7 @@ class UiParityAuditTest {
             "uCurveActive",     // negated-boolean spelling of the same check
             "uBeforeAfterBypass", // renderer live state vs baker hard 0
             "uCompareSplitX",     // renderer wipe vs baker hard -1
+            "uMirrorX",           // front selfie preview mirror vs baker un-mirrored 0
             "uAspectRect"         // renderer mask vs baker crop matrix
         )
         val r = bindingMap(rendererSrc)

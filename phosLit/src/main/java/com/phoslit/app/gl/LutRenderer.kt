@@ -35,6 +35,7 @@ class LutRenderer(
 
     /** Before/After comparison: long-press on the viewfinder while the editor is open. */
     private val bypassGrading = AtomicBoolean(false)
+    private val mirrorX = AtomicBoolean(false)
 
     /** DaVinci split-wipe divider in screen-uv space; negative = wipe disabled. */
     @Volatile
@@ -62,6 +63,7 @@ class LutRenderer(
     private var meterProgram = 0
     private var meterTexMatrixLoc = -1
     private var meterCameraTexLoc = -1
+    private var meterMirrorXLoc = -1
     private var meterFbo = 0
     private var meterTex = 0
     private var meterPixels: ByteBuffer? = null
@@ -146,6 +148,7 @@ class LutRenderer(
     // Cached uniform locations: Pass 1 (threshold & tone-matched clarity downsample)
     private var thresholdTexMatrixLoc = -1
     private var thresholdCameraTexLoc = -1
+    private var thresholdMirrorXLoc = -1
     private var thresholdOnLoc = -1
     private var thresholdExposureEvLoc = -1
     private var thresholdBrightnessLoc = -1
@@ -166,6 +169,7 @@ class LutRenderer(
     // Cached uniform locations: Pass 4 (composite)
     private var compositeTexMatrixLoc = -1
     private var compositeCameraTexLoc = -1
+    private var compositeMirrorXLoc = -1
     private var compositeHalationTexLoc = -1
     private var compositeHalationMidTexLoc = -1
     private var compositeHalationWideTexLoc = -1
@@ -249,6 +253,10 @@ class LutRenderer(
         bypassGrading.set(active)
     }
 
+    fun setMirrorX(mirrored: Boolean) {
+        mirrorX.set(mirrored)
+    }
+
     /** Toggle the viewfinder-only split-compare wipe (x in 0..1, negative off). */
     fun setCompareSplit(x: Float) {
         compareSplitX = x
@@ -324,6 +332,8 @@ class LutRenderer(
 
         val look = activeLook.get()
         val bypass = bypassGrading.get()
+        val mirror = mirrorX.get()
+        val mirrorVal = if (mirror) 1f else 0f
         // No-op frame fast-path: with RENDERMODE_WHEN_DIRTY a redundant requestRender
         // must never re-issue the full composite. Safe only when nothing observable
         // changed: no new camera frame, the look object is identical, and uTime is
@@ -366,6 +376,7 @@ class LutRenderer(
             GLES30.glUseProgram(thresholdProgram)
             GLES30.glUniform1f(thresholdOnLoc, 1f)
             GLES30.glUniformMatrix4fv(thresholdTexMatrixLoc, 1, false, stMatrix, 0)
+            GLES30.glUniform1f(thresholdMirrorXLoc, mirrorVal)
             bindThresholdToneUniforms(look)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -394,6 +405,7 @@ class LutRenderer(
             GLES30.glUseProgram(thresholdProgram)
             GLES30.glUniform1f(thresholdOnLoc, 0f)
             GLES30.glUniformMatrix4fv(thresholdTexMatrixLoc, 1, false, stMatrix, 0)
+            GLES30.glUniform1f(thresholdMirrorXLoc, mirrorVal)
             bindThresholdToneUniforms(look)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -412,6 +424,7 @@ class LutRenderer(
 
         GLES30.glUseProgram(compositeProgram)
         GLES30.glUniformMatrix4fv(compositeTexMatrixLoc, 1, false, stMatrix, 0)
+        GLES30.glUniform1f(compositeMirrorXLoc, mirrorVal)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -756,6 +769,7 @@ class LutRenderer(
         thresholdProgram = linkProgram(CAMERA_VERTEX_SHADER, THRESHOLD_FRAGMENT_SHADER)
         thresholdTexMatrixLoc = GLES30.glGetUniformLocation(thresholdProgram, "uTexMatrix")
         thresholdCameraTexLoc = GLES30.glGetUniformLocation(thresholdProgram, "uCameraTex")
+        thresholdMirrorXLoc = GLES30.glGetUniformLocation(thresholdProgram, "uMirrorX")
         thresholdOnLoc = GLES30.glGetUniformLocation(thresholdProgram, "uThresholdOn")
         thresholdExposureEvLoc = GLES30.glGetUniformLocation(thresholdProgram, "uExposureEv")
         thresholdBrightnessLoc = GLES30.glGetUniformLocation(thresholdProgram, "uBrightness")
@@ -772,6 +786,7 @@ class LutRenderer(
         meterProgram = linkProgram(CAMERA_VERTEX_SHADER, METER_FRAGMENT_SHADER)
         meterTexMatrixLoc = GLES30.glGetUniformLocation(meterProgram, "uTexMatrix")
         meterCameraTexLoc = GLES30.glGetUniformLocation(meterProgram, "uCameraTex")
+        meterMirrorXLoc = GLES30.glGetUniformLocation(meterProgram, "uMirrorX")
 
         blurProgram = linkProgram(BLUR_VERTEX_SHADER, BLUR_FRAGMENT_SHADER)
         blurInputTexLoc = GLES30.glGetUniformLocation(blurProgram, "uInputTex")
@@ -780,6 +795,7 @@ class LutRenderer(
         compositeProgram = linkProgram(CAMERA_VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER)
         compositeTexMatrixLoc = GLES30.glGetUniformLocation(compositeProgram, "uTexMatrix")
         compositeCameraTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uCameraTex")
+        compositeMirrorXLoc = GLES30.glGetUniformLocation(compositeProgram, "uMirrorX")
         compositeHalationTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationTex")
         compositeHalationMidTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationMidTex")
         compositeHalationWideTexLoc = GLES30.glGetUniformLocation(compositeProgram, "uHalationWideTex")
@@ -1182,6 +1198,7 @@ layout(location = 0) in vec2 aPosition;
 layout(location = 1) in vec2 aTexCoord;
 
 uniform mat4 uTexMatrix;
+uniform float uMirrorX;
 
 out highp vec2 vCameraUv;
 out highp vec2 vScreenUv;
@@ -1189,7 +1206,8 @@ out highp vec2 vScreenUv;
 void main() {
     gl_Position = vec4(aPosition, 0.0, 1.0);
     vScreenUv = aTexCoord;
-    vCameraUv = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+    vec2 camCoord = vec2(mix(aTexCoord.x, 1.0 - aTexCoord.x, uMirrorX), aTexCoord.y);
+    vCameraUv = (uTexMatrix * vec4(camCoord, 0.0, 1.0)).xy;
 }
 """
 
