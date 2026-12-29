@@ -45,6 +45,10 @@ jobs:
             echo "path=" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Compute versionCode
+        id: ver
+        run: echo "code=$((100 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+
       - name: Run phosLit unit tests and build signed release APK
         env:
           KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
@@ -52,7 +56,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.PHOSLIT_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.PHOSLIT_KEY_PASSWORD }}
           GIT_SHA: ${{ github.sha }}
-          CI_VERSION_CODE: ${{ github.run_number }}
+          CI_VERSION_CODE: ${{ steps.ver.outputs.code }}
           GITHUB_OWNER: ${{ github.repository_owner }}
           GITHUB_REPO: ${{ github.event.repository.name }}
           UPDATER_GITHUB_PAT: ${{ secrets.UPDATER_GITHUB_PAT }}
@@ -63,7 +67,7 @@ jobs:
       - name: Prepare release assets
         env:
           FULL_SHA: ${{ github.sha }}
-          VERSION_CODE: ${{ github.run_number }}
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
         run: |
           cp phosLit/build/outputs/apk/release/phosLit-release.apk phosLit-latest.apk
           SHORT_SHA="${FULL_SHA:0:7}"
@@ -82,7 +86,7 @@ jobs:
           tag_name: phosLit-latest
           name: phosLit Latest (Head)
           body: |
-            Automated commit-head build for `${{ github.sha }}` (versionCode `${{ github.run_number }}`).
+            Automated commit-head build for `${{ github.sha }}` (versionCode `${{ steps.ver.outputs.code }}`).
           prerelease: true
           make_latest: false
           files: |
