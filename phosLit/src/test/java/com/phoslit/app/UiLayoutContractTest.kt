@@ -281,7 +281,7 @@ class UiLayoutContractTest {
     @Test
     fun uiDumpOverlapProbeRunsOnlyWithDevice() {
         val exe = listOfNotNull(System.getenv("ANDROID_HOME"), System.getenv("ANDROID_SDK_ROOT"))
-            .map { File(it, "platform-tools/adb.exe") }
+            .flatMap { listOf(File(it, "platform-tools/adb"), File(it, "platform-tools/adb.exe")) }
             .firstOrNull { it.exists() }
         val probe = if (exe != null) exe.absolutePath else "adb"
         val (code, out) = runAdb(probe, "devices")
@@ -315,11 +315,11 @@ class UiLayoutContractTest {
         println("ADB UI dump: ${rects.size} overlay pills captured, zero overlaps")
     }
 
-    private fun runAdb(exe: String, vararg args: String): Pair<Int, String> {
+    private fun runAdb(exe: String, vararg args: String): Pair<Int, String> = runCatching {
         val p = ProcessBuilder(listOf(exe) + args.toList()).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText().trim()
         val done = p.waitFor(20, TimeUnit.SECONDS)
         if (!done) p.destroyForcibly()
-        return (if (done) p.exitValue() else -1) to out
-    }
+        (if (done) p.exitValue() else -1) to out
+    }.getOrElse { -1 to "" }
 }
