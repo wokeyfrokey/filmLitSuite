@@ -287,7 +287,43 @@ class ReelLitStabilityReleaseTest {
         val src = file.readText()
         assertTrue(src.contains("uHasHsl"))
         assertTrue(src.contains("if (uHasHsl > 0.5)"))
+        assertTrue(src.contains("uHasGrading"))
+        assertTrue(src.contains("uHasCalib"))
+        assertTrue(src.contains("uShadowLum"))
+        assertTrue(src.contains("uPushPull"))
+        assertTrue(src.contains("uBlackFloor"))
+        assertTrue(src.contains("uPaperDmaxTint"))
+        assertTrue(src.contains("uGrainClump"))
+        assertTrue(src.contains("uCornerSoftness"))
+        assertTrue(src.contains("uHalationContrast"))
         assertTrue(src.contains("uShadowSat > 0.001"))
         assertTrue(src.contains("float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 275.0, 315.0)"))
+    }
+
+    @Test
+    fun allSixteenSharedBuiltinLutsResolveAndPhysicsFieldsRoundTrip() {
+        assertEquals(16, com.reellits.app.lut.BuiltInFilmLuts.catalog.size)
+        for (meta in com.reellits.app.lut.BuiltInFilmLuts.catalog) {
+            val lut = com.reellits.app.lut.BuiltInFilmLuts.getOrCreate(meta.id)
+            assertEquals(33, lut.size)
+        }
+        val p = CinemaLookParams(
+            id = "p_v3",
+            name = "Physics Test",
+            shadowLum = -0.15f,
+            midtoneLum = 0.08f,
+            highlightLum = 0.12f,
+            globalLum = -0.05f,
+            pushPull = 1.0f,
+            blackFloor = 0.12f,
+            paperDmaxTint = 0.22f,
+            grainClump = 0.35f,
+            cornerSoftness = 0.28f,
+            halationContrast = 0.45f
+        )
+        val canonical = p.toCanonicalLook()
+        assertEquals(1.0f, canonical.pushPull, 1e-4f)
+        assertEquals(-0.15f, canonical.gradingShadows.lum, 1e-4f)
+        assertEquals(0.22f, canonical.paperDmaxTint, 1e-4f)
     }
 }

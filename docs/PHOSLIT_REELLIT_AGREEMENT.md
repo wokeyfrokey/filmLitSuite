@@ -50,19 +50,25 @@ Explicitly **banned:** third-party networking (OkHttp/Retrofit), JSON (Gson/Mosh
 image (Glide/Coil), and video (FFmpeg/ExoPlayer) libraries. Use `HttpURLConnection`,
 `org.json`, framework `MediaStore`/`MediaCodec`/`BitmapFactory` directly.
 
-### 1.4 Core seam architecture (future Rust/Vulkan swapability)
-The `core/` package holds the platform-agnostic contracts that the GL/Camera layers
-implement. These seams must be preserved so a future Rust/Vulkan backend can drop in
-without touching UI or camera logic:
+### 1.4 Core seam architecture (`:look-core`, future Rust/Vulkan swapability)
+The shared pure-Kotlin/JVM module **`:look-core`** (`com.filmlit.core`) holds the
+platform-agnostic contracts that both `:phosLit` and `:reelLit` depend on. These
+seams guarantee compile-time parity and allow a future Rust/Vulkan backend to drop
+in without touching UI or camera logic:
 
-- `LookParams` (phosLit) / `CinemaLookParams` (reelLit) — plain-data grading state.
-- `CubeLut` — a parsed 3D LUT (`title`, `size`, `data: FloatBuffer`).
-- `LutParser` — `.cube` text → `CubeLut`; `createIdentity(n)` for the neutral LUT.
-- `ViewfinderRenderer` — the surface/GL abstraction the viewfinder presents through.
-- `RawEncoder` / `FilmEncoder` — the "produce the artifact" seam.
+- `CanonicalLook` — canonical `schemaVersion: 3` immutable grading state with
+  `sanitized()`, `deepCopy()`, and v1/v2 unit-normalization helpers.
+- `ColorWheelGrade` / `HslBand` / `HslBandGrade` — 4-zone color grading wheels
+  (`hueDeg`, `sat`, `lum`) and 8-band HSL mixer.
+- `MotionParams` — typed `reelLit` motion block + lossless raw JSON passthrough.
+- `ToneCurveMath` — single Fritsch-Carlson monotone-cubic evaluator & 256×1 baker.
+- `CubeLut` / `LutParser` — 3D LUT container and Adobe `.cube` parser/writer.
+- `BuiltInFilmLuts` — unified 16-stock 33³ procedural stock catalog.
+- `FilmlitArchive` — `.filmlit` v3 ZIP reader/writer + v1/v2/v3/JSON migrator.
 
-> **Rule:** `core/` must never import `android.opengl.*`, `android.hardware.camera2.*`,
-> or any app-specific UI type. It is pure data + interfaces.
+> **Rule:** `:look-core` and app `core/` packages must never import `android.*`,
+> `javax.microedition.*`, `android.opengl.*`, `android.hardware.camera2.*`, or any
+> app-specific UI type. They are pure Kotlin data + math.
 
 ---
 
@@ -216,30 +222,56 @@ change to both apps' output look.
 - Rotation is applied as a **GPU `uTexMatrix`** transform only; output FBO dimensions
   **swap for 90/270**. Never CPU-rotate a full-res bitmap.
 
-**Composite order (Pass 4) — must match exactly in both apps:**
+**Composite order (Pass 4) — locked identically in both apps:**
 
-1. **Edge:** `chromaAberration` + `sharpen`
-2. **Light & White Balance:** `exposureEv`, `warmth`, `tint`, `brightness`,
-   `contrast`, `whites`, `blacks`, `shadows`, `highlights`, `dehaze`, `clarity`
-3. **Tone Curve:** 256×1 RGBA texture from `curveLuma`, `curveRed`, `curveGreen`,
-   `curveBlue`
-4. **Optical Glow:** `halation` + `bloom`, with a highlight shoulder roll-off
+1. **UV & Optics (Pre-Grade):**
+   - *(reelLit only)* Motion UV warp (`gateWeave`, `imperfectionShake`, `rollingShake`, `frameOffsetJitter`, `frameLineSlip`).
+   - Edge `chromaAberration` + `lensSoftness` radially modulated by `cornerSoftness`.
+   - *(reelLit only)* Pre-grade bilateral YCbCr chroma denoise.
+   - Luma-only 5-tap unsharp `sharpen` (noise-cored via `smoothstep(0.010, 0.035, abs(lapL))`).
+2. **Light, White Balance & Push/Pull:**
+   - `pushPull` coupled chemistry (exposure/midtone slope shift + shoulder tightening).
+   - `exposureEv`, `warmth`, `tint`, `brightness`, `contrast`, `whites`, `blacks`,
+     `shadows`, `highlights`, `dehaze`, `clarity` (1/4-res detail), `blackFloor`
+     (toe-only lift below ~0.30 luma), `highlightRolloff` (filmic soft-knee shoulder).
+3. **Tone Curve:** 256×1 RGBA monotone-cubic ramp (`luma`, `red`, `green`, `blue`),
+   sampled at texel centers `(v * 255.0 + 0.5) / 256.0`.
+4. **Optical Glow:** `halation` (gated by `halationContrast`) + `bloom`.
 5. **3D LUT:** `GL_TEXTURE_3D` / `GL_RGB16F` (17³ / 33³ / 65³ `.cube`) **or** the
-   built-in procedural 33³ stocks (§4.2), blended by `intensity`
-6. **Post-LUT Color:** `vibrance`, `saturation`, **8-band HSL mixer**
-   (`RED`→`MAGENTA`: hue/sat/lum), **split toning**
-   (shadow/highlight hue + sat + balance)
-7. **Film Finish:** luminance-weighted `grain` (+ `grainSize`, `grainClump`),
-   matte `fade`, radial `vignette` — plus the photochemical extensions
-   `lensSoftness`, `highlightRolloff`, `colorGrain`, `lightLeak`, `pushPull`,
-   `blackFloor`, `paperDmaxTint`, `cornerSoftness`, `halationContrast`.
+   unified procedural 33³ stocks (§4.2), blended by `lut.intensity`.
+6. **Post-LUT Color, Calibration & 4-Zone Color Grading:**
+   - Subtractive CMY `colorDensity`, skin-safe `vibrance`, global `saturation`.
+   - **RGB Calibration** (`calibRed/Green/Blue` Hue & Sat — guarded by `uHasCalib`).
+   - **8-Band HSL Mixer** (`RED`→`MAGENTA`: hue/sat/lum — guarded by `uHasHsl`).
+   - **4-Zone Color Grading** (`Shadows`, `Midtones`, `Highlights`, `Global` —
+     guarded by `uHasGrading`):
+     - `balL = clamp(L + balance * 0.35, 0.0, 1.0)`
+     - `spread = mix(0.15, 0.55, blending)`
+     - `shMask = 1.0 - smoothstep(0.0, 0.5 + spread * 0.4, balL)`
+     - `hiMask = smoothstep(0.5 - spread * 0.4, 1.0, balL)`
+     - `midMask = clamp(1.0 - shMask - hiMask, 0.0, 1.0)`
+     - Chroma tint: `ΔC_z = (hsvToRgb(H_z / 360, 1.0, 0.5) - 0.5) * S_z * M_z * k_z`
+       (`k_sh = k_hi = 0.35`, `k_mid = k_global = 0.25`, `M_global = 1.0`).
+     - Per-wheel luminance: `ΔY_z = Y_z * M_z * 0.20` (exact `0.0` when `Y_z = 0`).
+7. **Film Finish:** `grain`, `grainSize`, `grainSoftness`, `grainClump` (shadow-weighted),
+   `grainColor` (3-layer CMY dye cloud), `colorGrain` (legacy RGB C-41 speckle),
+   matte `fade`, `paperDmaxTint` (toe-only below `0.35` luma), `lightLeak`, radial
+   `vignette`, and *(reelLit only)* temporal `flicker` + `aspectGate` mask.
+
+> **4K Performance Guard Rule (Mandatory for `reelLit`):** Every newly adopted
+> film-physics block (`pushPull`, `blackFloor`, `paperDmaxTint`, `grainClump`,
+> `cornerSoftness`, `halationContrast`) and the grading/calibration/HSL blocks
+> **must** sit behind `if (abs(uParam) > 0.001)` or a precomputed float guard
+> (`uHasGrading`, `uHasCalib`, `uHasHsl`).
 
 ### 4.2 Shared built-in procedural stocks (no brand/film trademarks)
-Generated purely in code as 33³ `CubeLut`s — identical recipes in both apps:
+Generated purely in code in `:look-core` as 33³ `CubeLut`s — identical 16-stock
+catalog in both apps:
 
-`RAW Clean` · `8mm Home Reel` · `Matinee 35` · `Tungsten 800` · `Shoebox 94` ·
-`Instant Matte` · `Sunlit 400` · `Jade Transit` · `Neon Fluor` · `Cobalt 98` ·
-`Overpass Bleach` · `Rust & Coast` · `Seaside Air`
+`raw_clean` · `8mm_home_reel` · `matinee_35` · `tungsten_800` · `shoebox_94` ·
+`instant_matte` · `sunlit_400` · `jade_transit` · `neon_fluor` · `cobalt_98` ·
+`overpass_bleach` · `rust_coast` · `seaside_air` · `lobby_pastel` · `yellow_train` ·
+`velvet_parlor`
 
 ### 4.3 Parity matrix — core (shared) vs. app-specific
 
@@ -276,92 +308,127 @@ Generated purely in code as 33³ `CubeLut`s — identical recipes in both apps:
 
 ---
 
-## 5. Interoperability & `.phoslit` Universal Preset Format
+## 5. Interoperability & `.filmlit` Universal Preset Format (`schemaVersion: 3`)
 
-Defined by `PresetArchive.kt`. **Byte-for-byte compatible across both apps.**
+Defined by `:look-core`'s `FilmlitArchive.kt`. **Byte-for-byte compatible across both apps.**
 
 ### 5.1 Container
-A plain **ZIP archive** (built only with `java.util.zip`, zero third-party deps)
-using the `.phoslit` extension.
+A plain **ZIP archive** (`java.util.zip` only, zero third-party deps) using the
+canonical **`.filmlit`** extension. Both apps seamlessly import `.filmlit`, legacy
+`.phoslit` (v1/v2), and bare `.json` files (detected by ZIP magic bytes `0x50 0x4B`).
 
 | Entry | Required | Description |
 |-------|----------|-------------|
-| `preset.json` (UTF-8) | **Yes** | Full preset state (see §5.2) |
-| `lut.cube` | Optional | Bundled **only** when `lutFileName` points at a custom imported `.cube`; omitted for `null` or `builtin:...` stocks |
+| `preset.json` (UTF-8) | **Yes** | Canonical `schemaVersion: 3` preset JSON (≤ **256 KB**) |
+| `lut.cube` | Optional | Bundled for custom `.cube` LUTs **and** for any non-catalog experimental built-in stock (baked at 33³ alongside `builtinId`); omitted for frozen shared catalog stocks (§4.2) (≤ **16 MB**) |
 
-### 5.2 `preset.json` schema (schemaVersion = 1)
+### 5.2 `preset.json` canonical schema (`schemaVersion = 3`)
 
 ```jsonc
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "app": "phosLit",                 // or "reelLit"
-  "name": "Dusk 800",               // display name
-  "iconKey": "film",                // preset glyph key
-  "accentHex": "#FF9F0A",           // UI ring/accent
-  "lutFileName": "builtin:shoebox_94", // null | builtin:<key> | <custom>.cube
-
-  // ---- Shared LookParams (all floats; neutral defaults on absence) ----
-  "intensity": 1.0, "exposureEv": 0.0, "brightness": 0.0, "contrast": 1.0,
-  "highlights": 0.0, "shadows": 0.0, "warmth": 0.0, "tint": 0.0,
-  "whites": 0.0, "blacks": 0.0, "clarity": 0.0, "dehaze": 0.0,
-  "vibrance": 0.0, "saturation": 1.0,
-  "grain": 0.08, "grainSize": 1.0, "grainClump": 0.0,
-  "halation": 0.15, "halationContrast": 0.0, "bloom": 0.0,
-  "chromaAberration": 0.0, "fade": 0.0, "vignette": 0.18,
-  "blackFloor": 0.0, "paperDmaxTint": 0.0,
-  "lensSoftness": 0.0, "cornerSoftness": 0.0,
-  "highlightRolloff": 0.0, "colorGrain": 0.0, "lightLeak": 0.0, "pushPull": 0.0,
-
-  "splitShadowHue": 30.0,  "splitShadowSat": 0.0,
-  "splitHighlightHue": 210.0, "splitHighlightSat": 0.0, "splitBalance": 0.0,
-
-  "hslHue": [0,0,0,0,0,0,0,0],       // 8 bands RED→MAGENTA
-  "hslSat": [0,0,0,0,0,0,0,0],
-  "hslLum": [0,0,0,0,0,0,0,0],
-
-  "curveLuma":  [0,0,1,1],           // flat control-point pairs, identity default
-  "curveRed":   [0,0,1,1],
-  "curveGreen": [0,0,1,1],
-  "curveBlue":  [0,0,1,1],
-
-  // ---- Optional, reelLit-only (ignored by phosLit) ----
-  "motion": { "gateWeave": 0.0, "imperfectionShake": 0.0, "rollingShake": 0.0, "flicker": 0.0, "aspectGate": "16:9" }
+  "name": "Dusk 800",
+  "iconKey": "film",
+  "accentHex": "#FF9F0A",
+  "lut": {
+    "builtinId": "shoebox_94",      // null | shared catalog key
+    "fileName": null,               // null | sanitized custom .cube filename
+    "intensity": 1.0                // 0.0..1.0
+  },
+  "light": {
+    "exposureEv": 0.0,              // -2.0..2.0
+    "brightness": 0.0,              // -1.0..1.0 (v1: brightness * 2.0)
+    "contrast": 0.0,                // -1.0..1.0 (v1: (contrast - 1.0) * 2.0)
+    "highlights": 0.0,              // -1.0..1.0
+    "shadows": 0.0,                 // -1.0..1.0
+    "whites": 0.0,                  // -1.0..1.0
+    "blacks": 0.0,                  // -1.0..1.0
+    "blackFloor": 0.0,              // 0.0..1.0
+    "clarity": 0.0,                 // -1.0..1.0
+    "dehaze": 0.0,                  // -1.0..1.0
+    "highlightRolloff": 0.0         // 0.0..1.0
+  },
+  "whiteBalance": { "warmth": 0.0, "tint": 0.0 },
+  "curves": {
+    "luma": [0, 0, 1, 1],
+    "red": [0, 0, 1, 1],
+    "green": [0, 0, 1, 1],
+    "blue": [0, 0, 1, 1]
+  },
+  "color": {
+    "vibrance": 0.0,                // -1.0..1.0
+    "saturation": 0.0,              // -1.0..1.0 (v1: saturation - 1.0)
+    "colorDensity": 0.0,            // 0.0..1.0
+    "hsl": [ { "h": 0, "s": 0, "l": 0 } /* x8 RED..MAGENTA */ ]
+  },
+  "grading": {
+    "shadows":    { "hueDeg": 0.0, "sat": 0.0, "lum": 0.0 },
+    "midtones":   { "hueDeg": 0.0, "sat": 0.0, "lum": 0.0 },
+    "highlights": { "hueDeg": 0.0, "sat": 0.0, "lum": 0.0 },
+    "global":     { "hueDeg": 0.0, "sat": 0.0, "lum": 0.0 },
+    "blending": 0.5,                // 0.0..1.0
+    "balance": 0.0                  // -1.0..1.0
+  },
+  "calibration": {
+    "redHue": 0.0, "redSat": 0.0,
+    "greenHue": 0.0, "greenSat": 0.0,
+    "blueHue": 0.0, "blueSat": 0.0
+  },
+  "optics": {
+    "sharpen": 0.0, "lensSoftness": 0.0, "cornerSoftness": 0.0,
+    "chromaAberration": 0.0, "halation": 0.0, "halationContrast": 0.0, "bloom": 0.0
+  },
+  "film": {
+    "grain": 0.0,                   // 0.0..1.0 (v1: (grain / 0.4).coerceIn(0, 1))
+    "grainSize": 0.25,              // 0.0..1.0 (v1: ((grainSize - 0.5) / 2.0).coerceIn(0, 1))
+    "grainSoftness": 0.0, "grainClump": 0.0,
+    "grainColor": 0.0,              // 3-layer CMY dye cloud
+    "colorGrain": 0.0,              // legacy RGB C-41 speckle
+    "fade": 0.0, "paperDmaxTint": 0.0,
+    "lightLeak": 0.0, "vignette": 0.0,
+    "pushPull": 0.0                 // -2.0..2.0
+  },
+  // Optional: reelLit reads/writes natively; phosLit preserves verbatim via extraMotionJson
+  "motion": { "gateWeave": 0.0, "imperfectionShake": 0.0, "rollingShake": 0.0, "flicker": 0.0, "aspectGate": "FULL_16_9" }
 }
 ```
 
-### 5.3 Forward/backward compatibility rules
-1. **Both apps import both producers' files.** `.phoslit` archives are detected by
-   ZIP magic bytes `0x50 0x4B`; a leading byte ≠ `0x50` falls back to parsing the
-   stream as **raw JSON** (legacy/loose files).
-2. **Every read is defensive.** All numeric/array parsing uses `optDouble`,
-   `optString`, `optJSONArray`, `optBandArray`, `optCurve` with **neutral defaults** —
-   never a throwing `getDouble`/`getJSONArray`.
-   - phosLit **safely ignores** reelLit's `motion` keys.
-   - reelLit loads phosLit presets with **neutral motion defaults**.
-3. **Unknown keys are ignored; missing keys are defaulted.** A schemaVersion `1`
-   reader must round-trip a schemaVersion `2` file without losing shared fields.
+### 5.3 Forward/backward compatibility & migration rules
+1. **Both apps import `.filmlit`, legacy `.phoslit` (v1/v2), and bare `.json`.**
+   Archives are detected by ZIP magic bytes `0x50 0x4B`; otherwise parsed as UTF-8 JSON.
+2. **Legacy unit normalization happens once at the contract boundary (`FilmlitArchive`):**
+   - `phosLit` v1 → v3: `brightness * 2.0`, `(contrast - 1.0) * 2.0`,
+     `saturation - 1.0`, `(grain / 0.4).coerceIn(0, 1)`,
+     `((grainSize - 0.5) / 2.0).coerceIn(0, 1)`, zip `hslHue/Sat/Lum`, map
+     `splitShadow*`/`splitHighlight*`, flat curves.
+   - `reelLit` v2 → v3: direct range mapping, flatten `{x,y}` curves, map
+     `hslBands[i]`, default new physics fields to `0.0`.
+3. **Lossless `motion` passthrough:** `phosLit` stores any imported `motion` JSON
+   verbatim in `extraMotionJson` and re-emits it untouched on `.filmlit` export.
+4. **Every float is sanitized** with `nanOr(neutral).coerceIn(min, max)` before
+   hitting the GPU or disk.
 
 ### 5.4 Security & hygiene (mandatory)
-- **Strict allowlist:** only `preset.json` and `lut.cube` entries are read from the
-  archive; anything else is skipped.
+- **Strict allowlist:** only `preset.json` and `lut.cube` entries are read; anything
+  else is ignored.
 - **Path-traversal rejection** happens **before any disk write** — reject any entry
-  name containing `..` or an absolute path.
+  containing `..`, `/`, or `\`.
 - **Size caps:** `preset.json` ≤ **256 KB**; embedded `lut.cube` ≤ **16 MB**.
 - **Collision-safe sanitized `.cube` names** written into `filesDir/luts/`
-  (non-`[A-Za-z0-9._-]` chars → `_`; import prefix `imported_<timestamp>_`).
-- **Fresh `UUID` on every import** — an imported preset never overwrites an existing
-  one.
+  (`imported_<timestamp>_<sanitized>.cube`).
+- **Fresh `UUID` on every import** — an imported preset never overwrites an existing one.
 
 ---
 
 ## 6. Cross-App Functions & Ecosystem Workflows
 
 ### 6.1 "Open With" & direct handoff
-Both apps register an `ACTION_VIEW` intent filter for `.phoslit`. A preset exported
-from phosLit opens directly in reelLit (and vice-versa) via the Android Share Sheet
-or Files. `pathPattern` and `mimeType` attributes must live on the **same `<data>`
-element** (splitting them into separate tags unions the attributes and hijacks
-unrelated files).
+Both apps register `ACTION_VIEW` intent filters for **both** `.filmlit` and legacy
+`.phoslit`. A preset exported from phosLit opens directly in reelLit (and vice-versa)
+via the Android Share Sheet or Files. `pathPattern` and `mimeType` attributes must
+live on the **same `<data>` element** (splitting them into separate tags unions the
+attributes and hijacks unrelated files).
 
 ### 6.2 Unified media & sidecar convention
 - **Atomic `IS_PENDING` MediaStore writes** (`1` → publish → `0`) into

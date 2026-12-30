@@ -108,11 +108,10 @@ class PhosLitQaSuiteTest {
             clamped.saturation, clamped.pushPull, clamped.splitShadowHue
         )
         assertTrue("clamped() leaked non-finite", all.all { it.isFinite() })
-        // NaN lands back on each field's documented neutral default (the
-        // store's artistic wash), never on garbage or zero-crushed values.
-        assertEquals(0.08f, clamped.grain, 1e-6f)
-        assertEquals(0.15f, clamped.halation, 1e-6f)
-        assertEquals(0.18f, clamped.vignette, 1e-6f)
+        // Canonical v3 neutralizes NaN to true neutral (0.0 for grain/halation/vignette, 1.0 for intensity).
+        assertEquals(0.0f, clamped.grain, 1e-6f)
+        assertEquals(0.0f, clamped.halation, 1e-6f)
+        assertEquals(0.0f, clamped.vignette, 1e-6f)
         assertEquals(1f, clamped.intensity, 1e-6f)
         // "Infinity" is refused by the JSON layer (or clamped by clamped()):
         // either way grainSize must land inside its real band, not NaN.
@@ -578,7 +577,8 @@ class PhosLitQaSuiteTest {
             assertTrue("reelLit must not invert uBlacks",
                 reelRenderer.contains("col += uBlacks") && !reelRenderer.contains("col -= uBlacks"))
             assertTrue("reelLit contrast slope must match phosLit 1:1",
-                reelRenderer.contains("clamp(1.0 + uContrast, 0.2, 2.0)"))
+                reelRenderer.contains("clamp(1.0 + effContrast, 0.2, 2.0)") ||
+                    reelRenderer.contains("clamp(1.0 + uContrast, 0.2, 2.0)"))
             assertTrue("reelLit clarity gain must match phosLit",
                 reelRenderer.contains("uClarity * 0.90"))
             assertTrue("reelLit lens softness must use phosLit 9-tap kernel",
@@ -657,7 +657,7 @@ class PhosLitQaSuiteTest {
         assertEquals(0.45f, imported.colorDensity, 1e-4f)
         assertEquals(0.55f, imported.grainSoftness, 1e-4f)
         assertEquals(0.35f, imported.grainColor, 1e-4f)
-        assertEquals(1.14f, imported.contrast, 1e-3f)
+        assertEquals(1.07f, imported.contrast, 1e-3f)
         assertEquals(1.0f, imported.saturation, 1e-4f)
         assertEquals(1.22f, imported.grainSize, 1e-4f)
         assertEquals(200f, imported.splitShadowHue, 1e-3f)

@@ -95,9 +95,25 @@ data class LookParams(
     val dehaze: Float = 0.0f,
     val splitShadowHue: Float = 30.0f,
     val splitShadowSat: Float = 0.0f,
+    val splitShadowLum: Float = 0.0f,
+    val splitMidtoneHue: Float = 0.0f,
+    val splitMidtoneSat: Float = 0.0f,
+    val splitMidtoneLum: Float = 0.0f,
     val splitHighlightHue: Float = 210.0f,
     val splitHighlightSat: Float = 0.0f,
+    val splitHighlightLum: Float = 0.0f,
+    val splitGlobalHue: Float = 0.0f,
+    val splitGlobalSat: Float = 0.0f,
+    val splitGlobalLum: Float = 0.0f,
+    val splitBlending: Float = 0.5f,
     val splitBalance: Float = 0.0f,
+    val calibRedHue: Float = 0.0f,
+    val calibRedSat: Float = 0.0f,
+    val calibGreenHue: Float = 0.0f,
+    val calibGreenSat: Float = 0.0f,
+    val calibBlueHue: Float = 0.0f,
+    val calibBlueSat: Float = 0.0f,
+    val sharpen: Float = 0.0f,
     val hslHue: FloatArray = FloatArray(HSL_BANDS),
     val hslSat: FloatArray = FloatArray(HSL_BANDS),
     val hslLum: FloatArray = FloatArray(HSL_BANDS),
@@ -145,9 +161,25 @@ data class LookParams(
         dehaze = dehaze.nanOr(0f).coerceIn(-1f, 1f),
         splitShadowHue = splitShadowHue.nanOr(30f).coerceIn(0f, 360f),
         splitShadowSat = splitShadowSat.nanOr(0f).coerceIn(0f, 1f),
+        splitShadowLum = splitShadowLum.nanOr(0f).coerceIn(-1f, 1f),
+        splitMidtoneHue = splitMidtoneHue.nanOr(0f).coerceIn(0f, 360f),
+        splitMidtoneSat = splitMidtoneSat.nanOr(0f).coerceIn(0f, 1f),
+        splitMidtoneLum = splitMidtoneLum.nanOr(0f).coerceIn(-1f, 1f),
         splitHighlightHue = splitHighlightHue.nanOr(210f).coerceIn(0f, 360f),
         splitHighlightSat = splitHighlightSat.nanOr(0f).coerceIn(0f, 1f),
+        splitHighlightLum = splitHighlightLum.nanOr(0f).coerceIn(-1f, 1f),
+        splitGlobalHue = splitGlobalHue.nanOr(0f).coerceIn(0f, 360f),
+        splitGlobalSat = splitGlobalSat.nanOr(0f).coerceIn(0f, 1f),
+        splitGlobalLum = splitGlobalLum.nanOr(0f).coerceIn(-1f, 1f),
+        splitBlending = splitBlending.nanOr(0.5f).coerceIn(0f, 1f),
         splitBalance = splitBalance.nanOr(0f).coerceIn(-1f, 1f),
+        calibRedHue = calibRedHue.nanOr(0f).coerceIn(-1f, 1f),
+        calibRedSat = calibRedSat.nanOr(0f).coerceIn(-1f, 1f),
+        calibGreenHue = calibGreenHue.nanOr(0f).coerceIn(-1f, 1f),
+        calibGreenSat = calibGreenSat.nanOr(0f).coerceIn(-1f, 1f),
+        calibBlueHue = calibBlueHue.nanOr(0f).coerceIn(-1f, 1f),
+        calibBlueSat = calibBlueSat.nanOr(0f).coerceIn(-1f, 1f),
+        sharpen = sharpen.nanOr(0f).coerceIn(0f, 1f),
         hslHue = clampBandArray(hslHue),
         hslSat = clampBandArray(hslSat),
         hslLum = clampBandArray(hslLum),
@@ -174,9 +206,88 @@ data class LookParams(
     fun isHslNeutral(): Boolean =
         isAllZero(hslHue) && isAllZero(hslSat) && isAllZero(hslLum)
 
-    /** True while both split-tone amounts are fully off. */
+    /** True while all four grading wheel zones (sat & lum) are fully neutral. */
     fun isSplitNeutral(): Boolean =
-        abs(splitShadowSat) < 0.002f && abs(splitHighlightSat) < 0.002f
+        abs(splitShadowSat) < 0.002f && abs(splitShadowLum) < 0.002f &&
+            abs(splitMidtoneSat) < 0.002f && abs(splitMidtoneLum) < 0.002f &&
+            abs(splitHighlightSat) < 0.002f && abs(splitHighlightLum) < 0.002f &&
+            abs(splitGlobalSat) < 0.002f && abs(splitGlobalLum) < 0.002f
+
+    /** True while all six RGB calibration sliders are neutral. */
+    fun isCalibNeutral(): Boolean =
+        abs(calibRedHue) < 0.002f && abs(calibRedSat) < 0.002f &&
+            abs(calibGreenHue) < 0.002f && abs(calibGreenSat) < 0.002f &&
+            abs(calibBlueHue) < 0.002f && abs(calibBlueSat) < 0.002f
+
+    fun toCanonicalLook(extraMotionJson: String? = null): com.filmlit.core.CanonicalLook {
+        val rawLut = lutFileName?.trim()?.ifBlank { null }
+        val builtinId = rawLut?.takeIf { it.startsWith(com.filmlit.core.BuiltInFilmLuts.PREFIX) }
+            ?.removePrefix(com.filmlit.core.BuiltInFilmLuts.PREFIX)
+        val fileName = rawLut?.takeUnless { it.startsWith(com.filmlit.core.BuiltInFilmLuts.PREFIX) }
+        return com.filmlit.core.CanonicalLook(
+            lutBuiltinId = builtinId,
+            lutFileName = fileName,
+            lutIntensity = intensity,
+            exposureEv = exposureEv,
+            brightness = com.filmlit.core.CanonicalLook.v1BrightnessToV3(brightness),
+            contrast = com.filmlit.core.CanonicalLook.v1ContrastToV3(contrast),
+            highlights = highlights,
+            shadows = shadows,
+            whites = whites,
+            blacks = blacks,
+            blackFloor = blackFloor,
+            clarity = clarity,
+            dehaze = dehaze,
+            highlightRolloff = highlightRolloff,
+            warmth = warmth,
+            tint = tint,
+            curveLuma = curveLuma.copyOf(),
+            curveRed = curveRed.copyOf(),
+            curveGreen = curveGreen.copyOf(),
+            curveBlue = curveBlue.copyOf(),
+            vibrance = vibrance,
+            saturation = com.filmlit.core.CanonicalLook.v1SaturationToV3(saturation),
+            colorDensity = colorDensity,
+            hsl = List(HSL_BANDS) { i ->
+                com.filmlit.core.HslBandGrade(
+                    hue = hslHue.getOrElse(i) { 0f },
+                    saturation = hslSat.getOrElse(i) { 0f },
+                    luminance = hslLum.getOrElse(i) { 0f }
+                )
+            },
+            gradingShadows = com.filmlit.core.ColorWheelGrade(splitShadowHue, splitShadowSat, splitShadowLum),
+            gradingMidtones = com.filmlit.core.ColorWheelGrade(splitMidtoneHue, splitMidtoneSat, splitMidtoneLum),
+            gradingHighlights = com.filmlit.core.ColorWheelGrade(splitHighlightHue, splitHighlightSat, splitHighlightLum),
+            gradingGlobal = com.filmlit.core.ColorWheelGrade(splitGlobalHue, splitGlobalSat, splitGlobalLum),
+            gradingBlending = splitBlending,
+            gradingBalance = splitBalance,
+            calibRedHue = calibRedHue,
+            calibRedSat = calibRedSat,
+            calibGreenHue = calibGreenHue,
+            calibGreenSat = calibGreenSat,
+            calibBlueHue = calibBlueHue,
+            calibBlueSat = calibBlueSat,
+            sharpen = sharpen,
+            lensSoftness = lensSoftness,
+            cornerSoftness = cornerSoftness,
+            chromaAberration = chromaAberration,
+            halation = halation,
+            halationContrast = halationContrast,
+            bloom = bloom,
+            grain = com.filmlit.core.CanonicalLook.v1GrainToV3(grain),
+            grainSize = com.filmlit.core.CanonicalLook.v1GrainSizeToV3(grainSize),
+            grainSoftness = grainSoftness,
+            grainClump = grainClump,
+            grainColor = grainColor,
+            colorGrain = colorGrain,
+            fade = fade,
+            paperDmaxTint = paperDmaxTint,
+            lightLeak = lightLeak,
+            vignette = vignette,
+            pushPull = pushPull,
+            extraMotionJson = extraMotionJson
+        ).sanitized()
+    }
 
     private fun clampBandArray(values: FloatArray): FloatArray {
         return FloatArray(HSL_BANDS) { i -> values.getOrElse(i) { 0f }.nanOr(0f).coerceIn(-1f, 1f) }
@@ -198,6 +309,77 @@ data class LookParams(
         private fun isAllZero(values: FloatArray): Boolean {
             for (v in values) if (abs(v) >= 0.002f) return false
             return true
+        }
+
+        fun fromCanonicalLook(c: com.filmlit.core.CanonicalLook): LookParams {
+            val s = c.sanitized()
+            val resolvedLut = s.lutFileName
+                ?: s.lutBuiltinId?.let { "${com.filmlit.core.BuiltInFilmLuts.PREFIX}$it" }
+            return LookParams(
+                lutFileName = resolvedLut,
+                intensity = s.lutIntensity,
+                grain = com.filmlit.core.CanonicalLook.v3GrainToV1(s.grain),
+                halation = s.halation,
+                vignette = s.vignette,
+                exposureEv = s.exposureEv,
+                brightness = com.filmlit.core.CanonicalLook.v3BrightnessToV1(s.brightness),
+                contrast = com.filmlit.core.CanonicalLook.v3ContrastToV1(s.contrast),
+                highlights = s.highlights,
+                shadows = s.shadows,
+                warmth = s.warmth,
+                bloom = s.bloom,
+                chromaAberration = s.chromaAberration,
+                grainSize = com.filmlit.core.CanonicalLook.v3GrainSizeToV1(s.grainSize),
+                fade = s.fade,
+                lensSoftness = s.lensSoftness,
+                highlightRolloff = s.highlightRolloff,
+                colorGrain = s.colorGrain,
+                lightLeak = s.lightLeak,
+                blackFloor = s.blackFloor,
+                whites = s.whites,
+                blacks = s.blacks,
+                tint = s.tint,
+                vibrance = s.vibrance,
+                saturation = com.filmlit.core.CanonicalLook.v3SaturationToV1(s.saturation),
+                clarity = s.clarity,
+                dehaze = s.dehaze,
+                splitShadowHue = s.gradingShadows.hueDeg,
+                splitShadowSat = s.gradingShadows.sat,
+                splitShadowLum = s.gradingShadows.lum,
+                splitMidtoneHue = s.gradingMidtones.hueDeg,
+                splitMidtoneSat = s.gradingMidtones.sat,
+                splitMidtoneLum = s.gradingMidtones.lum,
+                splitHighlightHue = s.gradingHighlights.hueDeg,
+                splitHighlightSat = s.gradingHighlights.sat,
+                splitHighlightLum = s.gradingHighlights.lum,
+                splitGlobalHue = s.gradingGlobal.hueDeg,
+                splitGlobalSat = s.gradingGlobal.sat,
+                splitGlobalLum = s.gradingGlobal.lum,
+                splitBlending = s.gradingBlending,
+                splitBalance = s.gradingBalance,
+                calibRedHue = s.calibRedHue,
+                calibRedSat = s.calibRedSat,
+                calibGreenHue = s.calibGreenHue,
+                calibGreenSat = s.calibGreenSat,
+                calibBlueHue = s.calibBlueHue,
+                calibBlueSat = s.calibBlueSat,
+                sharpen = s.sharpen,
+                hslHue = FloatArray(HSL_BANDS) { s.hsl.getOrNull(it)?.hue ?: 0f },
+                hslSat = FloatArray(HSL_BANDS) { s.hsl.getOrNull(it)?.saturation ?: 0f },
+                hslLum = FloatArray(HSL_BANDS) { s.hsl.getOrNull(it)?.luminance ?: 0f },
+                curveLuma = s.curveLuma.copyOf(),
+                curveRed = s.curveRed.copyOf(),
+                curveGreen = s.curveGreen.copyOf(),
+                curveBlue = s.curveBlue.copyOf(),
+                grainClump = s.grainClump,
+                halationContrast = s.halationContrast,
+                paperDmaxTint = s.paperDmaxTint,
+                cornerSoftness = s.cornerSoftness,
+                pushPull = s.pushPull,
+                colorDensity = s.colorDensity,
+                grainSoftness = s.grainSoftness,
+                grainColor = s.grainColor
+            ).clamped()
         }
     }
 }

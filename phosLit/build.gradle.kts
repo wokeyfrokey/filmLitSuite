@@ -88,6 +88,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":look-core"))
     testImplementation("junit:junit:4.13.2")
     // Real org.json on the JVM so the .phoslit round-trip audit is meaningful
     // (the stub in android.jar would return defaults for every getter).

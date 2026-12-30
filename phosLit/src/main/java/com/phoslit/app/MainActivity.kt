@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Grading suite state ----
     private var curveChannel = 0 // 0 = LUMA, 1 = R, 2 = G, 3 = B
+    private var activeGradeWheel = 0
     private var selectedHslBand = 0
     private var histogramOn = false
     private var beforeAfterBypass = false
@@ -1412,6 +1413,90 @@ class MainActivity : AppCompatActivity() {
                 updateDraftLook { copy(splitBalance = value / 100f) }
             }
         }
+        binding.sliderSplitBlending.addOnChangeListener { _, value, _ ->
+            binding.tvSplitBlendingValue.setText(value.roundToInt().toString())
+            if (!isUpdatingSlidersProgrammatically) {
+                updateDraftLook { copy(splitBlending = value / 100f) }
+            }
+        }
+        binding.sliderGradeWheelLum.addOnChangeListener { _, value, _ ->
+            binding.tvGradeWheelLumValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) {
+                val lum = value / 100f
+                updateDraftLook {
+                    when (activeGradeWheel) {
+                        0 -> copy(splitShadowLum = lum)
+                        1 -> copy(splitMidtoneLum = lum)
+                        2 -> copy(splitHighlightLum = lum)
+                        else -> copy(splitGlobalLum = lum)
+                    }
+                }
+            }
+        }
+        binding.sliderCalibRedHue.addOnChangeListener { _, value, _ ->
+            binding.tvCalibRedHueValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibRedHue = value / 100f) }
+        }
+        binding.sliderCalibRedSat.addOnChangeListener { _, value, _ ->
+            binding.tvCalibRedSatValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibRedSat = value / 100f) }
+        }
+        binding.sliderCalibGreenHue.addOnChangeListener { _, value, _ ->
+            binding.tvCalibGreenHueValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibGreenHue = value / 100f) }
+        }
+        binding.sliderCalibGreenSat.addOnChangeListener { _, value, _ ->
+            binding.tvCalibGreenSatValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibGreenSat = value / 100f) }
+        }
+        binding.sliderCalibBlueHue.addOnChangeListener { _, value, _ ->
+            binding.tvCalibBlueHueValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibBlueHue = value / 100f) }
+        }
+        binding.sliderCalibBlueSat.addOnChangeListener { _, value, _ ->
+            binding.tvCalibBlueSatValue.setText(formatSignedInt(value))
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(calibBlueSat = value / 100f) }
+        }
+        binding.sliderSharpen.addOnChangeListener { _, value, _ ->
+            binding.tvSharpenValue.setText(value.roundToInt().toString())
+            if (!isUpdatingSlidersProgrammatically) updateDraftLook { copy(sharpen = value / 100f) }
+        }
+        val selectWheel = { idx: Int, view: View ->
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            activeGradeWheel = idx
+            val amber = ContextCompat.getColor(this, R.color.phos_accent_amber)
+            val sec = ContextCompat.getColor(this, R.color.phos_text_secondary)
+            binding.gradeWheelShadows.setTextColor(if (idx == 0) amber else sec)
+            binding.gradeWheelMidtones.setTextColor(if (idx == 1) amber else sec)
+            binding.gradeWheelHighlights.setTextColor(if (idx == 2) amber else sec)
+            binding.gradeWheelGlobal.setTextColor(if (idx == 3) amber else sec)
+            syncActiveGradeWheel()
+        }
+        binding.gradeWheelShadows.setOnClickListener { selectWheel(0, it) }
+        binding.gradeWheelMidtones.setOnClickListener { selectWheel(1, it) }
+        binding.gradeWheelHighlights.setOnClickListener { selectWheel(2, it) }
+        binding.gradeWheelGlobal.setOnClickListener { selectWheel(3, it) }
+        binding.colorGradingWheel.onColorChanged = { h, s ->
+            if (!isUpdatingSlidersProgrammatically) {
+                updateDraftLook {
+                    when (activeGradeWheel) {
+                        0 -> copy(splitShadowHue = h, splitShadowSat = s)
+                        1 -> copy(splitMidtoneHue = h, splitMidtoneSat = s)
+                        2 -> copy(splitHighlightHue = h, splitHighlightSat = s)
+                        else -> copy(splitGlobalHue = h, splitGlobalSat = s)
+                    }
+                }
+                isUpdatingSlidersProgrammatically = true
+                if (activeGradeWheel == 0) {
+                    binding.sliderSplitShadowHue.value = h.roundToInt().toFloat().coerceIn(0f, 360f)
+                    binding.sliderSplitShadowSat.value = (s * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+                } else if (activeGradeWheel == 2) {
+                    binding.sliderSplitHighlightHue.value = h.roundToInt().toFloat().coerceIn(0f, 360f)
+                    binding.sliderSplitHighlightSat.value = (s * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+                }
+                isUpdatingSlidersProgrammatically = false
+            }
+        }
         // (The three HSL band sliders are wired in setupGradingControls.)
 
         // Tap-label reset for the grading rows.
@@ -1430,6 +1515,15 @@ class MainActivity : AppCompatActivity() {
         binding.labelSplitHighlightHue.setOnClickListener { resetSliderParam(binding.sliderSplitHighlightHue, 210f) }
         binding.labelSplitHighlightSat.setOnClickListener { resetSliderParam(binding.sliderSplitHighlightSat, 0f) }
         binding.labelSplitBalance.setOnClickListener { resetSliderParam(binding.sliderSplitBalance, 0f) }
+        binding.labelSplitBlending.setOnClickListener { resetSliderParam(binding.sliderSplitBlending, 50f) }
+        binding.labelGradeWheelLum.setOnClickListener { resetSliderParam(binding.sliderGradeWheelLum, 0f) }
+        binding.labelCalibRedHue.setOnClickListener { resetSliderParam(binding.sliderCalibRedHue, 0f) }
+        binding.labelCalibRedSat.setOnClickListener { resetSliderParam(binding.sliderCalibRedSat, 0f) }
+        binding.labelCalibGreenHue.setOnClickListener { resetSliderParam(binding.sliderCalibGreenHue, 0f) }
+        binding.labelCalibGreenSat.setOnClickListener { resetSliderParam(binding.sliderCalibGreenSat, 0f) }
+        binding.labelCalibBlueHue.setOnClickListener { resetSliderParam(binding.sliderCalibBlueHue, 0f) }
+        binding.labelCalibBlueSat.setOnClickListener { resetSliderParam(binding.sliderCalibBlueSat, 0f) }
+        binding.labelSharpen.setOnClickListener { resetSliderParam(binding.sliderSharpen, 0f) }
         binding.labelHslHue.setOnClickListener { resetSliderParam(binding.sliderHslHue, 0f) }
         binding.labelHslSat.setOnClickListener { resetSliderParam(binding.sliderHslSat, 0f) }
         binding.labelHslLum.setOnClickListener { resetSliderParam(binding.sliderHslLum, 0f) }
@@ -1452,7 +1546,11 @@ class MainActivity : AppCompatActivity() {
             sliderHslHue, sliderHslSat, sliderHslLum,
             sliderSplitShadowHue, sliderSplitShadowSat,
             sliderSplitHighlightHue, sliderSplitHighlightSat, sliderSplitBalance,
-            sliderClarity, sliderDehaze, sliderHalation, sliderBloom,
+            sliderSplitBlending, sliderGradeWheelLum,
+            sliderCalibRedHue, sliderCalibRedSat,
+            sliderCalibGreenHue, sliderCalibGreenSat,
+            sliderCalibBlueHue, sliderCalibBlueSat,
+            sliderClarity, sliderSharpen, sliderDehaze, sliderHalation, sliderBloom,
             sliderChroma, sliderGrain, sliderGrainSize, sliderGrainClump,
             sliderColorGrain, sliderFade, sliderPaperDmax, sliderSoftness,
             sliderCornerSoftness, sliderRolloff, sliderLightLeak, sliderPushPull,
@@ -1678,6 +1776,15 @@ class MainActivity : AppCompatActivity() {
         bindEditablePill(tvSplitHighlightHueValue, sliderSplitHighlightHue, formatter = plain)
         bindEditablePill(tvSplitHighlightSatValue, sliderSplitHighlightSat, formatter = plain)
         bindEditablePill(tvSplitBalanceValue, sliderSplitBalance, formatter = ::formatSignedInt)
+        bindEditablePill(tvSplitBlendingValue, sliderSplitBlending, formatter = plain)
+        bindEditablePill(tvGradeWheelLumValue, sliderGradeWheelLum, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibRedHueValue, sliderCalibRedHue, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibRedSatValue, sliderCalibRedSat, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibGreenHueValue, sliderCalibGreenHue, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibGreenSatValue, sliderCalibGreenSat, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibBlueHueValue, sliderCalibBlueHue, formatter = ::formatSignedInt)
+        bindEditablePill(tvCalibBlueSatValue, sliderCalibBlueSat, formatter = ::formatSignedInt)
+        bindEditablePill(tvSharpenValue, sliderSharpen, formatter = plain)
         bindEditablePill(tvHslHueValue, sliderHslHue, formatter = ::formatSignedInt)
         bindEditablePill(tvHslSatValue, sliderHslSat, formatter = ::formatSignedInt)
         bindEditablePill(tvHslLumValue, sliderHslLum, formatter = ::formatSignedInt)
@@ -1920,6 +2027,23 @@ class MainActivity : AppCompatActivity() {
         binding.sliderPushPull.value = 0f
     }
 
+    private fun syncActiveGradeWheel() {
+        val t = draftTemplate ?: activeTemplate ?: return
+        val (h, s, lum) = when (activeGradeWheel) {
+            0 -> Triple(t.splitShadowHue, t.splitShadowSat, t.splitShadowLum)
+            1 -> Triple(t.splitMidtoneHue, t.splitMidtoneSat, t.splitMidtoneLum)
+            2 -> Triple(t.splitHighlightHue, t.splitHighlightSat, t.splitHighlightLum)
+            else -> Triple(t.splitGlobalHue, t.splitGlobalSat, t.splitGlobalLum)
+        }
+        val prev = isUpdatingSlidersProgrammatically
+        isUpdatingSlidersProgrammatically = true
+        binding.colorGradingWheel.setHueSat(h, s)
+        val lumVal = (lum * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderGradeWheelLum.value = lumVal
+        binding.tvGradeWheelLumValue.setText(formatSignedInt(lumVal))
+        isUpdatingSlidersProgrammatically = prev
+    }
+
     private fun resetColorTab() {
         binding.sliderWarmth.value = 0f
         binding.sliderTint.value = 0f
@@ -1931,6 +2055,27 @@ class MainActivity : AppCompatActivity() {
         binding.sliderSplitHighlightHue.value = 210f
         binding.sliderSplitHighlightSat.value = 0f
         binding.sliderSplitBalance.value = 0f
+        binding.sliderSplitBlending.value = 50f
+        binding.sliderGradeWheelLum.value = 0f
+        binding.sliderCalibRedHue.value = 0f
+        binding.sliderCalibRedSat.value = 0f
+        binding.sliderCalibGreenHue.value = 0f
+        binding.sliderCalibGreenSat.value = 0f
+        binding.sliderCalibBlueHue.value = 0f
+        binding.sliderCalibBlueSat.value = 0f
+        updateDraftLook {
+            copy(
+                splitShadowHue = 30f, splitShadowSat = 0f, splitShadowLum = 0f,
+                splitMidtoneHue = 0f, splitMidtoneSat = 0f, splitMidtoneLum = 0f,
+                splitHighlightHue = 210f, splitHighlightSat = 0f, splitHighlightLum = 0f,
+                splitGlobalHue = 0f, splitGlobalSat = 0f, splitGlobalLum = 0f,
+                splitBlending = 0.5f, splitBalance = 0f,
+                calibRedHue = 0f, calibRedSat = 0f,
+                calibGreenHue = 0f, calibGreenSat = 0f,
+                calibBlueHue = 0f, calibBlueSat = 0f
+            )
+        }
+        syncActiveGradeWheel()
         resetHsl()
     }
 
@@ -1942,6 +2087,7 @@ class MainActivity : AppCompatActivity() {
         binding.sliderSoftness.value = 0f
         binding.sliderCornerSoftness.value = 0f
         binding.sliderClarity.value = 0f
+        binding.sliderSharpen.value = 0f
         binding.sliderGrain.value = 0f
         binding.sliderGrainSize.value = 100f
         binding.sliderGrainSoftness.value = 0f
@@ -2620,6 +2766,23 @@ class MainActivity : AppCompatActivity() {
         binding.tvSplitHighlightHueValue.setText(binding.sliderSplitHighlightHue.value.roundToInt().toString())
         binding.tvSplitHighlightSatValue.setText(binding.sliderSplitHighlightSat.value.roundToInt().toString())
         binding.tvSplitBalanceValue.setText(formatSignedInt(binding.sliderSplitBalance.value))
+        binding.sliderSplitBlending.value = (t.splitBlending * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+        binding.tvSplitBlendingValue.setText(binding.sliderSplitBlending.value.roundToInt().toString())
+        binding.sliderCalibRedHue.value = (t.calibRedHue * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderCalibRedSat.value = (t.calibRedSat * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderCalibGreenHue.value = (t.calibGreenHue * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderCalibGreenSat.value = (t.calibGreenSat * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderCalibBlueHue.value = (t.calibBlueHue * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderCalibBlueSat.value = (t.calibBlueSat * 100f).roundToInt().toFloat().coerceIn(-100f, 100f)
+        binding.sliderSharpen.value = (t.sharpen * 100f).roundToInt().toFloat().coerceIn(0f, 100f)
+        binding.tvCalibRedHueValue.setText(formatSignedInt(binding.sliderCalibRedHue.value))
+        binding.tvCalibRedSatValue.setText(formatSignedInt(binding.sliderCalibRedSat.value))
+        binding.tvCalibGreenHueValue.setText(formatSignedInt(binding.sliderCalibGreenHue.value))
+        binding.tvCalibGreenSatValue.setText(formatSignedInt(binding.sliderCalibGreenSat.value))
+        binding.tvCalibBlueHueValue.setText(formatSignedInt(binding.sliderCalibBlueHue.value))
+        binding.tvCalibBlueSatValue.setText(formatSignedInt(binding.sliderCalibBlueSat.value))
+        binding.tvSharpenValue.setText(binding.sliderSharpen.value.roundToInt().toString())
+        syncActiveGradeWheel()
         // Curve + HSL editors.
         pushCurveToView()
         pushHslToSliders()

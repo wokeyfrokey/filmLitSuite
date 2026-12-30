@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "look-core/**"
       - "phosLit/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -62,7 +63,7 @@ jobs:
           UPDATER_GITHUB_PAT: ${{ secrets.UPDATER_GITHUB_PAT }}
         run: |
           chmod +x gradlew
-          ./gradlew :phosLit:testDebugUnitTest :phosLit:assembleRelease
+          ./gradlew :look-core:test :phosLit:testDebugUnitTest :phosLit:assembleRelease
 
       - name: Prepare release assets
         env:

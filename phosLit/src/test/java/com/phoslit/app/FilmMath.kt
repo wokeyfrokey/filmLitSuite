@@ -380,23 +380,46 @@ object FilmMath {
             }
         }
 
+        if (!l.isCalibNeutral()) {
+            c[1] += c[0] * l.calibRedHue * 0.15f
+            c[0] += c[2] * l.calibGreenHue * 0.12f
+            c[2] += c[1] * l.calibBlueHue * 0.12f
+            val calibSatTotal = kotlin.math.abs(l.calibRedSat) + kotlin.math.abs(l.calibGreenSat) + kotlin.math.abs(l.calibBlueSat)
+            if (calibSatTotal > 0.001f) {
+                val rp = max(c[0], 0f)
+                val gp = max(c[1], 0f)
+                val bp = max(c[2], 0f)
+                val sum = rp + gp + bp + 1e-4f
+                val delta = (rp * l.calibRedSat + gp * l.calibGreenSat + bp * l.calibBlueSat) / sum
+                val cLuma = luma(c)
+                val gain = (1f + delta * 0.75f).coerceIn(0f, 2f)
+                for (i in 0..2) c[i] = (cLuma + (c[i] - cLuma) * gain).coerceIn(0f, 1f)
+            }
+        }
+
         if (!l.isSplitNeutral()) {
             val splitLuma = luma(floatArrayOf(c[0].coerceIn(0f, 1f), c[1].coerceIn(0f, 1f), c[2].coerceIn(0f, 1f)))
-            val bal = l.splitBalance * 0.20f
-            val splitShMask = 1f - smooth(0.25f - bal, 0.60f - bal, splitLuma)
-            val splitHiMask = smooth(0.40f + bal, 0.75f + bal, splitLuma)
-            if (l.splitShadowSat > 0.001f) {
-                val tint = hsv2rgb(floatArrayOf(l.splitShadowHue, 1f, 1f))
-                    .let { floatArrayOf(it[0] * l.splitShadowSat, it[1] * l.splitShadowSat, it[2] * l.splitShadowSat) }
-                val cast = tint[0] * 0.2126f + tint[1] * 0.7152f + tint[2] * 0.0722f
-                for (i in 0..2) c[i] += (tint[i] - cast) * splitShMask * 0.55f
+            val balL = (splitLuma + l.splitBalance * 0.35f).coerceIn(0f, 1f)
+            val spread = 0.15f + (0.55f - 0.15f) * l.splitBlending
+            val splitShMask = 1f - smooth(0f, 0.5f + spread * 0.4f, balL)
+            val splitHiMask = smooth(0.5f - spread * 0.4f, 1f, balL)
+            val splitMidMask = (1f - splitShMask - splitHiMask).coerceIn(0f, 1f)
+            fun applyWheel(hueDeg: Float, sat: Float, lum: Float, mask: Float, k: Float) {
+                if (sat > 0.001f) {
+                    val tint = hsv2rgb(floatArrayOf(hueDeg, 1f, 1f))
+                        .let { floatArrayOf(it[0] * sat, it[1] * sat, it[2] * sat) }
+                    val cast = tint[0] * 0.2126f + tint[1] * 0.7152f + tint[2] * 0.0722f
+                    for (i in 0..2) c[i] += (tint[i] - cast) * mask * k
+                }
+                if (kotlin.math.abs(lum) > 0.001f) {
+                    val dY = lum * mask * 0.20f
+                    for (i in 0..2) c[i] += dY
+                }
             }
-            if (l.splitHighlightSat > 0.001f) {
-                val tint = hsv2rgb(floatArrayOf(l.splitHighlightHue, 1f, 1f))
-                    .let { floatArrayOf(it[0] * l.splitHighlightSat, it[1] * l.splitHighlightSat, it[2] * l.splitHighlightSat) }
-                val cast = tint[0] * 0.2126f + tint[1] * 0.7152f + tint[2] * 0.0722f
-                for (i in 0..2) c[i] += (tint[i] - cast) * splitHiMask * 0.55f
-            }
+            applyWheel(l.splitShadowHue, l.splitShadowSat, l.splitShadowLum, splitShMask, 0.35f)
+            applyWheel(l.splitMidtoneHue, l.splitMidtoneSat, l.splitMidtoneLum, splitMidMask, 0.25f)
+            applyWheel(l.splitHighlightHue, l.splitHighlightSat, l.splitHighlightLum, splitHiMask, 0.35f)
+            applyWheel(l.splitGlobalHue, l.splitGlobalSat, l.splitGlobalLum, 1f, 0.25f)
             for (i in 0..2) c[i] = c[i].coerceIn(0f, 1f)
         }
 

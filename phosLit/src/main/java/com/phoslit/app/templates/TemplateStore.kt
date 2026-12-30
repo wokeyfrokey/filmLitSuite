@@ -58,9 +58,25 @@ data class FilmTemplate(
     val dehaze: Float = 0.0f,
     val splitShadowHue: Float = 30.0f,
     val splitShadowSat: Float = 0.0f,
+    val splitShadowLum: Float = 0.0f,
+    val splitMidtoneHue: Float = 0.0f,
+    val splitMidtoneSat: Float = 0.0f,
+    val splitMidtoneLum: Float = 0.0f,
     val splitHighlightHue: Float = 210.0f,
     val splitHighlightSat: Float = 0.0f,
+    val splitHighlightLum: Float = 0.0f,
+    val splitGlobalHue: Float = 0.0f,
+    val splitGlobalSat: Float = 0.0f,
+    val splitGlobalLum: Float = 0.0f,
+    val splitBlending: Float = 0.5f,
     val splitBalance: Float = 0.0f,
+    val calibRedHue: Float = 0.0f,
+    val calibRedSat: Float = 0.0f,
+    val calibGreenHue: Float = 0.0f,
+    val calibGreenSat: Float = 0.0f,
+    val calibBlueHue: Float = 0.0f,
+    val calibBlueSat: Float = 0.0f,
+    val sharpen: Float = 0.0f,
     val hslHue: FloatArray = FloatArray(LookParams.HSL_BANDS),
     val hslSat: FloatArray = FloatArray(LookParams.HSL_BANDS),
     val hslLum: FloatArray = FloatArray(LookParams.HSL_BANDS),
@@ -76,13 +92,21 @@ data class FilmTemplate(
     val pushPull: Float = 0.0f,
     val colorDensity: Float = 0.0f,
     val grainSoftness: Float = 0.0f,
-    val grainColor: Float = 0.0f
+    val grainColor: Float = 0.0f,
+    val extraMotionJson: String? = null
 ) {
     /** True while every grading-suite field sits at its neutral value. */
     fun isGradingNeutral(): Boolean =
         whites == 0f && blacks == 0f && tint == 0f && vibrance == 0f &&
             saturation == 1f && clarity == 0f && dehaze == 0f &&
-            splitShadowSat == 0f && splitHighlightSat == 0f &&
+            splitShadowSat == 0f && splitShadowLum == 0f &&
+            splitMidtoneSat == 0f && splitMidtoneLum == 0f &&
+            splitHighlightSat == 0f && splitHighlightLum == 0f &&
+            splitGlobalSat == 0f && splitGlobalLum == 0f &&
+            calibRedHue == 0f && calibRedSat == 0f &&
+            calibGreenHue == 0f && calibGreenSat == 0f &&
+            calibBlueHue == 0f && calibBlueSat == 0f &&
+            sharpen == 0f &&
             hslHue.all { it == 0f } && hslSat.all { it == 0f } && hslLum.all { it == 0f } &&
             com.phoslit.app.core.ToneCurveMath.isIdentity(curveLuma) &&
             com.phoslit.app.core.ToneCurveMath.isIdentity(curveRed) &&
@@ -131,9 +155,25 @@ data class FilmTemplate(
         dehaze = dehaze,
         splitShadowHue = splitShadowHue,
         splitShadowSat = splitShadowSat,
+        splitShadowLum = splitShadowLum,
+        splitMidtoneHue = splitMidtoneHue,
+        splitMidtoneSat = splitMidtoneSat,
+        splitMidtoneLum = splitMidtoneLum,
         splitHighlightHue = splitHighlightHue,
         splitHighlightSat = splitHighlightSat,
+        splitHighlightLum = splitHighlightLum,
+        splitGlobalHue = splitGlobalHue,
+        splitGlobalSat = splitGlobalSat,
+        splitGlobalLum = splitGlobalLum,
+        splitBlending = splitBlending,
         splitBalance = splitBalance,
+        calibRedHue = calibRedHue,
+        calibRedSat = calibRedSat,
+        calibGreenHue = calibGreenHue,
+        calibGreenSat = calibGreenSat,
+        calibBlueHue = calibBlueHue,
+        calibBlueSat = calibBlueSat,
+        sharpen = sharpen,
         hslHue = hslHue,
         hslSat = hslSat,
         hslLum = hslLum,
@@ -210,9 +250,25 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                         dehaze = obj.optDouble("dehaze", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
                         splitShadowHue = obj.optDouble("splitShadowHue", 30.0).toFloat().nanOr(30.0f).coerceIn(0f, 360f),
                         splitShadowSat = obj.optDouble("splitShadowSat", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        splitShadowLum = obj.optDouble("splitShadowLum", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        splitMidtoneHue = obj.optDouble("splitMidtoneHue", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 360f),
+                        splitMidtoneSat = obj.optDouble("splitMidtoneSat", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        splitMidtoneLum = obj.optDouble("splitMidtoneLum", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
                         splitHighlightHue = obj.optDouble("splitHighlightHue", 210.0).toFloat().nanOr(210.0f).coerceIn(0f, 360f),
                         splitHighlightSat = obj.optDouble("splitHighlightSat", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        splitHighlightLum = obj.optDouble("splitHighlightLum", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        splitGlobalHue = obj.optDouble("splitGlobalHue", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 360f),
+                        splitGlobalSat = obj.optDouble("splitGlobalSat", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        splitGlobalLum = obj.optDouble("splitGlobalLum", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        splitBlending = obj.optDouble("splitBlending", 0.5).toFloat().nanOr(0.5f).coerceIn(0f, 1f),
                         splitBalance = obj.optDouble("splitBalance", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibRedHue = obj.optDouble("calibRedHue", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibRedSat = obj.optDouble("calibRedSat", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibGreenHue = obj.optDouble("calibGreenHue", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibGreenSat = obj.optDouble("calibGreenSat", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibBlueHue = obj.optDouble("calibBlueHue", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        calibBlueSat = obj.optDouble("calibBlueSat", 0.0).toFloat().nanOr(0.0f).coerceIn(-1f, 1f),
+                        sharpen = obj.optDouble("sharpen", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
                         hslHue = optBandArray(obj, "hslHue"),
                         hslSat = optBandArray(obj, "hslSat"),
                         hslLum = optBandArray(obj, "hslLum"),
@@ -227,7 +283,8 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                         pushPull = obj.optDouble("pushPull", 0.0).toFloat().nanOr(0.0f).coerceIn(-2f, 2f),
                         colorDensity = obj.optDouble("colorDensity", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
                         grainSoftness = obj.optDouble("grainSoftness", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
-                        grainColor = obj.optDouble("grainColor", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f)
+                        grainColor = obj.optDouble("grainColor", 0.0).toFloat().nanOr(0.0f).coerceIn(0f, 1f),
+                        extraMotionJson = if (obj.isNull("extraMotionJson")) null else obj.optString("extraMotionJson").ifBlank { null }
                     )
                 )
             }
@@ -322,9 +379,25 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                     put("dehaze", t.dehaze.toDouble())
                     put("splitShadowHue", t.splitShadowHue.toDouble())
                     put("splitShadowSat", t.splitShadowSat.toDouble())
+                    put("splitShadowLum", t.splitShadowLum.toDouble())
+                    put("splitMidtoneHue", t.splitMidtoneHue.toDouble())
+                    put("splitMidtoneSat", t.splitMidtoneSat.toDouble())
+                    put("splitMidtoneLum", t.splitMidtoneLum.toDouble())
                     put("splitHighlightHue", t.splitHighlightHue.toDouble())
                     put("splitHighlightSat", t.splitHighlightSat.toDouble())
+                    put("splitHighlightLum", t.splitHighlightLum.toDouble())
+                    put("splitGlobalHue", t.splitGlobalHue.toDouble())
+                    put("splitGlobalSat", t.splitGlobalSat.toDouble())
+                    put("splitGlobalLum", t.splitGlobalLum.toDouble())
+                    put("splitBlending", t.splitBlending.toDouble())
                     put("splitBalance", t.splitBalance.toDouble())
+                    put("calibRedHue", t.calibRedHue.toDouble())
+                    put("calibRedSat", t.calibRedSat.toDouble())
+                    put("calibGreenHue", t.calibGreenHue.toDouble())
+                    put("calibGreenSat", t.calibGreenSat.toDouble())
+                    put("calibBlueHue", t.calibBlueHue.toDouble())
+                    put("calibBlueSat", t.calibBlueSat.toDouble())
+                    put("sharpen", t.sharpen.toDouble())
                     put("hslHue", jsonArrayFrom(t.hslHue))
                     put("hslSat", jsonArrayFrom(t.hslSat))
                     put("hslLum", jsonArrayFrom(t.hslLum))
@@ -340,6 +413,7 @@ class TemplateStore(context: Context) : PresetArchive.PresetLutStorage {
                     put("colorDensity", t.colorDensity.toDouble())
                     put("grainSoftness", t.grainSoftness.toDouble())
                     put("grainColor", t.grainColor.toDouble())
+                    put("extraMotionJson", t.extraMotionJson ?: JSONObject.NULL)
                 }
             )
         }

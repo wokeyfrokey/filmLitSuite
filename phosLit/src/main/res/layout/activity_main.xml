@@ -1824,7 +1824,127 @@
 
                 <TextView
                     style="@style/ParamSectionHeader"
-                    android:text="SPLIT TONING" />
+                    android:text="COLOR GRADING" />
+
+                <LinearLayout
+                    android:id="@+id/gradeWheelTabRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="30dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_pill_translucent"
+                    android:orientation="horizontal"
+                    android:padding="2dp">
+
+                    <TextView
+                        android:id="@+id/gradeWheelShadows"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Shadows"
+                        android:textColor="@color/phos_accent_amber"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/gradeWheelMidtones"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Midtones"
+                        android:textColor="@color/phos_text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/gradeWheelHighlights"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Highlights"
+                        android:textColor="@color/phos_text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/gradeWheelGlobal"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Global"
+                        android:textColor="@color/phos_text_secondary"
+                        android:textSize="11sp" />
+
+                </LinearLayout>
+
+                <com.phoslit.app.ui.views.ColorWheelView
+                    android:id="@+id/colorGradingWheel"
+                    android:layout_width="156dp"
+                    android:layout_height="156dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginBottom="8dp" />
+
+<LinearLayout style="@style/ParamCard">
+
+                        <LinearLayout style="@style/ParamHeader">
+
+                            <TextView
+                                android:id="@+id/labelGradeWheelLum"
+                                style="@style/ParamLabel"
+                                android:text="LUMINANCE" />
+
+                            <EditText
+                                android:id="@+id/tvGradeWheelLumValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+
+                        </LinearLayout>
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderGradeWheelLum"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+
+                        <LinearLayout style="@style/ParamHeader">
+
+                            <TextView
+                                android:id="@+id/labelSplitBlending"
+                                style="@style/ParamLabel"
+                                android:text="BLENDING" />
+
+                            <EditText
+                                android:id="@+id/tvSplitBlendingValue"
+                                style="@style/ValuePill"
+                                android:text="50" />
+
+                        </LinearLayout>
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderSplitBlending"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="50"
+                            android:valueFrom="0"
+                            android:valueTo="100" />
+
+                    </LinearLayout>
 
 <LinearLayout style="@style/ParamCard">
 
@@ -1954,6 +2074,130 @@
                             android:valueFrom="-100"
                             android:valueTo="100" />
 
+                    </LinearLayout>
+
+                <TextView
+                    style="@style/ParamSectionHeader"
+                    android:text="CALIBRATION" />
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibRedHue"
+                                style="@style/ParamLabel"
+                                android:text="RED HUE" />
+                            <EditText
+                                android:id="@+id/tvCalibRedHueValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibRedHue"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibRedSat"
+                                style="@style/ParamLabel"
+                                android:text="RED SAT" />
+                            <EditText
+                                android:id="@+id/tvCalibRedSatValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibRedSat"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibGreenHue"
+                                style="@style/ParamLabel"
+                                android:text="GREEN HUE" />
+                            <EditText
+                                android:id="@+id/tvCalibGreenHueValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibGreenHue"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibGreenSat"
+                                style="@style/ParamLabel"
+                                android:text="GREEN SAT" />
+                            <EditText
+                                android:id="@+id/tvCalibGreenSatValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibGreenSat"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibBlueHue"
+                                style="@style/ParamLabel"
+                                android:text="BLUE HUE" />
+                            <EditText
+                                android:id="@+id/tvCalibBlueHueValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibBlueHue"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+                        <LinearLayout style="@style/ParamHeader">
+                            <TextView
+                                android:id="@+id/labelCalibBlueSat"
+                                style="@style/ParamLabel"
+                                android:text="BLUE SAT" />
+                            <EditText
+                                android:id="@+id/tvCalibBlueSatValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+                        </LinearLayout>
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderCalibBlueSat"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="-100"
+                            android:valueTo="100" />
                     </LinearLayout>
 
                 <TextView
@@ -2177,6 +2421,32 @@
                             android:stepSize="1"
                             android:value="0"
                             android:valueFrom="-100"
+                            android:valueTo="100" />
+
+                    </LinearLayout>
+
+<LinearLayout style="@style/ParamCard">
+
+                        <LinearLayout style="@style/ParamHeader">
+
+                            <TextView
+                                android:id="@+id/labelSharpen"
+                                style="@style/ParamLabel"
+                                android:text="SHARPEN" />
+
+                            <EditText
+                                android:id="@+id/tvSharpenValue"
+                                style="@style/ValuePill"
+                                android:text="0" />
+
+                        </LinearLayout>
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderSharpen"
+                            style="@style/PhosSlider"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="0"
                             android:valueTo="100" />
 
                     </LinearLayout>

@@ -1,36 +1,33 @@
 package com.reellits.app.templates
 
 import android.content.Context
+import com.filmlit.core.FilmlitArchive
+import com.reellits.app.core.AspectGate
 import com.reellits.app.core.CinemaLookParams
 import com.reellits.app.core.CubeLut
+import com.reellits.app.core.CurvePoint
+import com.reellits.app.core.HslAdjustment
+import com.reellits.app.core.HslBand
+import com.reellits.app.core.LightLeakEdge
+import com.reellits.app.core.LightLeakTone
+import com.reellits.app.core.ReelCadence
 import com.reellits.app.lut.CubeLutParser
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 /**
- * Universal `.phoslit` ZIP preset archive (zero third-party dependencies).
- * Implements PHOSLIT_REELLIT_AGREEMENT §5:
- *  - Strict allowlist: only `preset.json` and `lut.cube` are read.
- *  - Path-traversal rejection before any disk write.
- *  - Size caps: `preset.json` <= 256 KB, `lut.cube` <= 16 MB.
- *  - Sanitized, collision-safe `.cube` filename in `filesDir/luts/`.
- *  - Fresh UUID on every import so existing presets are never overwritten.
- *  - Falls back to raw JSON when leading byte != 0x50 ('P' of ZIP magic `PK`).
+ * Adapter around `:look-core`'s canonical [FilmlitArchive] (`.filmlit`, `schemaVersion: 3`).
+ * Exports `.filmlit` v3 archives and imports `.filmlit`, legacy `.phoslit` (v1/v2),
+ * and loose UTF-8 `.json`.
  */
 object PresetArchive {
 
-    private const val ENTRY_PRESET_JSON = "preset.json"
-    private const val ENTRY_LUT_CUBE = "lut.cube"
-    private const val MAX_JSON_BYTES = 256 * 1024
-    private const val MAX_CUBE_BYTES = 16 * 1024 * 1024
+    const val EXTENSION = FilmlitArchive.EXTENSION
+    const val LEGACY_EXTENSION = FilmlitArchive.LEGACY_EXTENSION
+    const val SCHEMA_VERSION = FilmlitArchive.SCHEMA_VERSION
 
     data class ImportedPreset(
         val params: CinemaLookParams,
@@ -42,118 +39,150 @@ object PresetArchive {
         params: CinemaLookParams,
         customLutBytes: ByteArray? = null
     ) {
-        val json = TemplateStore.toJson(params).apply {
-            put("schemaVersion", 1)
-            put("app", "reelLit")
+        val storage = object : FilmlitArchive.LutStorage {
+            override fun readLutBytes(fileName: String): ByteArray? = customLutBytes
+            override fun saveLutBytes(displayName: String, bytes: ByteArray): String = displayName
         }
-        ZipOutputStream(out).use { zip ->
-            zip.putNextEntry(ZipEntry(ENTRY_PRESET_JSON))
-            zip.write(json.toString(2).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-
-            if (customLutBytes != null && customLutBytes.size <= MAX_CUBE_BYTES) {
-                zip.putNextEntry(ZipEntry(ENTRY_LUT_CUBE))
-                zip.write(customLutBytes)
-                zip.closeEntry()
-            }
-        }
+        val preset = FilmlitArchive.FilmlitPreset(
+            id = params.id,
+            name = params.name,
+            iconKey = params.iconKey,
+            accentHex = params.accentHex,
+            look = params.toCanonicalLook()
+        )
+        FilmlitArchive.exportToStream(preset, appName = "reelLit", storage = storage, out = out)
     }
 
     suspend fun importFrom(
         context: Context,
         inputStream: InputStream
     ): Result<ImportedPreset> = runCatching {
-        val allBytes = readCapped(inputStream, MAX_CUBE_BYTES + MAX_JSON_BYTES + 64 * 1024)
-        require(allBytes.isNotEmpty()) { "Empty preset file" }
-
-        var jsonBytes: ByteArray? = null
-        var cubeBytes: ByteArray? = null
-
-        val isZip = allBytes.size >= 2 && allBytes[0] == 0x50.toByte() && allBytes[1] == 0x4B.toByte()
-        if (!isZip) {
-            // Fallback: legacy loose raw JSON preset
-            require(allBytes.size <= MAX_JSON_BYTES) { "Preset JSON exceeds 256 KB limit" }
-            jsonBytes = allBytes
-        } else {
-            ZipInputStream(ByteArrayInputStream(allBytes)).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    val name = entry.name
-                    if (isUnsafePath(name)) {
-                        throw SecurityException("Rejected unsafe archive entry path: $name")
-                    }
-                    when (name) {
-                        ENTRY_PRESET_JSON -> {
-                            jsonBytes = readCapped(zis, MAX_JSON_BYTES)
-                        }
-                        ENTRY_LUT_CUBE -> {
-                            cubeBytes = readCapped(zis, MAX_CUBE_BYTES)
-                        }
-                        else -> {
-                            // Strict allowlist: ignore unknown entries
-                        }
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                }
+        val lutsDir = File(context.filesDir, "luts").apply { mkdirs() }
+        var savedCubeBytes: ByteArray? = null
+        val storage = object : FilmlitArchive.LutStorage {
+            override fun readLutBytes(fileName: String): ByteArray? = null
+            override fun saveLutBytes(displayName: String, bytes: ByteArray): String {
+                val safeName = FilmlitArchive.sanitizeFilename(displayName)
+                File(lutsDir, safeName).writeBytes(bytes)
+                savedCubeBytes = bytes
+                return safeName
             }
         }
-
-        val finalJsonBytes = jsonBytes ?: throw IllegalArgumentException("Missing preset.json")
-        val json = JSONObject(finalJsonBytes.toString(Charsets.UTF_8))
-        val parsed = TemplateStore.fromJson(json)
+        val imported = FilmlitArchive.importFromStream(inputStream, storage)
+        val c = imported.look
         val freshId = "imp_${UUID.randomUUID().toString().take(8)}"
 
         var importedLut: CubeLut? = null
-        var finalLutId = parsed.lutId
-
-        val rawCube = cubeBytes
+        val rawCube = savedCubeBytes
         if (rawCube != null) {
-            val lutsDir = File(context.filesDir, "luts").apply { mkdirs() }
-            val safeName = sanitizeFilename("imported_${System.currentTimeMillis()}_${freshId}.cube")
-            val dest = File(lutsDir, safeName)
-            dest.writeBytes(rawCube)
-            val lutResult = CubeLutParser.parse(
+            importedLut = CubeLutParser.parse(
                 ByteArrayInputStream(rawCube),
-                fallbackTitle = parsed.name,
+                fallbackTitle = imported.name,
                 id = freshId
-            )
-            importedLut = lutResult.getOrNull()
-            if (importedLut != null) {
-                finalLutId = importedLut.id
-            }
+            ).getOrNull()
         }
 
-        ImportedPreset(
-            params = parsed.copy(id = freshId, lutId = finalLutId),
-            customLut = importedLut
-        )
-    }
-
-    private fun isUnsafePath(entryName: String): Boolean {
-        return entryName.contains("..") ||
-            entryName.startsWith("/") ||
-            entryName.startsWith("\\") ||
-            entryName.contains(":/")
-    }
-
-    private fun sanitizeFilename(name: String): String {
-        return name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    }
-
-    private fun readCapped(input: InputStream, maxBytes: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) {
-                throw IllegalArgumentException("Archive entry exceeds maximum size ($maxBytes bytes)")
-            }
-            out.write(buf, 0, n)
+        val resolvedLutId = when {
+            importedLut != null -> importedLut.id
+            c.lutBuiltinId != null -> c.lutBuiltinId!!
+            else -> "raw_clean"
         }
-        return out.toByteArray()
+        fun toCurve(arr: FloatArray): List<CurvePoint> {
+            if (arr.size < 4 || arr.size % 2 != 0) return CinemaLookParams.DEFAULT_CURVE
+            val pts = ArrayList<CurvePoint>(arr.size / 2)
+            var i = 0
+            while (i + 1 < arr.size) {
+                pts.add(CurvePoint(arr[i], arr[i + 1]))
+                i += 2
+            }
+            return CinemaLookParams.sanitizeCurve(pts)
+        }
+        val mp = c.motion
+        val params = CinemaLookParams(
+            id = freshId,
+            name = imported.name,
+            iconKey = imported.iconKey,
+            accentHex = imported.accentHex,
+            lutId = resolvedLutId,
+            intensity = c.lutIntensity,
+            exposureEv = c.exposureEv,
+            warmth = c.warmth,
+            tint = c.tint,
+            brightness = c.brightness,
+            contrast = c.contrast,
+            whites = c.whites,
+            blacks = c.blacks,
+            shadows = c.shadows,
+            highlights = c.highlights,
+            dehaze = c.dehaze,
+            clarity = c.clarity,
+            chromaAberration = c.chromaAberration,
+            sharpen = c.sharpen,
+            lensSoftness = c.lensSoftness,
+            cornerSoftness = c.cornerSoftness,
+            lumaCurve = toCurve(c.curveLuma),
+            redCurve = toCurve(c.curveRed),
+            greenCurve = toCurve(c.curveGreen),
+            blueCurve = toCurve(c.curveBlue),
+            vibrance = c.vibrance,
+            saturation = c.saturation,
+            colorDensity = c.colorDensity,
+            hslBands = List(HslBand.entries.size) { i ->
+                val h = c.hsl.getOrNull(i)
+                HslAdjustment(h?.hue ?: 0f, h?.saturation ?: 0f, h?.luminance ?: 0f)
+            },
+            shadowHue = c.gradingShadows.hueDeg,
+            shadowSat = c.gradingShadows.sat,
+            shadowLum = c.gradingShadows.lum,
+            midtoneHue = c.gradingMidtones.hueDeg,
+            midtoneSat = c.gradingMidtones.sat,
+            midtoneLum = c.gradingMidtones.lum,
+            highlightHue = c.gradingHighlights.hueDeg,
+            highlightSat = c.gradingHighlights.sat,
+            highlightLum = c.gradingHighlights.lum,
+            globalHue = c.gradingGlobal.hueDeg,
+            globalSat = c.gradingGlobal.sat,
+            globalLum = c.gradingGlobal.lum,
+            splitBlending = c.gradingBlending,
+            splitBalance = c.gradingBalance,
+            calibRedHue = c.calibRedHue,
+            calibRedSat = c.calibRedSat,
+            calibGreenHue = c.calibGreenHue,
+            calibGreenSat = c.calibGreenSat,
+            calibBlueHue = c.calibBlueHue,
+            calibBlueSat = c.calibBlueSat,
+            halation = c.halation,
+            halationContrast = c.halationContrast,
+            bloom = c.bloom,
+            highlightRolloff = c.highlightRolloff,
+            blackFloor = c.blackFloor,
+            paperDmaxTint = c.paperDmaxTint,
+            pushPull = c.pushPull,
+            grain = c.grain,
+            grainSize = c.grainSize,
+            grainSoftness = c.grainSoftness,
+            grainClump = c.grainClump,
+            grainColor = c.grainColor,
+            colorGrain = c.colorGrain,
+            lightLeak = c.lightLeak,
+            fade = c.fade,
+            vignette = c.vignette,
+            gateWeave = mp?.gateWeave ?: 0f,
+            imperfectionShake = mp?.imperfectionShake ?: 0f,
+            rollingShake = mp?.rollingShake ?: 0f,
+            flicker = mp?.flicker ?: 0f,
+            aspectGate = AspectGate.entries.find { it.name == mp?.aspectGate?.name } ?: AspectGate.FULL_16_9,
+            reelCadence = ReelCadence.entries.find { it.name == mp?.reelCadence?.name } ?: ReelCadence.NATIVE,
+            frameOffsetJitter = mp?.frameOffsetJitter ?: 0f,
+            frameLineSlip = mp?.frameLineSlip ?: 0f,
+            lightLeakIntensity = mp?.lightLeakIntensity ?: 0f,
+            lightLeakFrequency = mp?.lightLeakFrequency ?: 0.35f,
+            lightLeakSpeed = mp?.lightLeakSpeed ?: 0.4f,
+            lightLeakEdge = LightLeakEdge.entries.find { it.name == mp?.lightLeakEdge?.name } ?: LightLeakEdge.LEFT,
+            lightLeakTone = LightLeakTone.entries.find { it.name == mp?.lightLeakTone?.name } ?: LightLeakTone.AMBER_BURN
+        ).sanitized()
+        ImportedPreset(params = params, customLut = importedLut)
     }
+
+    fun suggestedFileName(name: String): String = FilmlitArchive.suggestedFileName(name)
 }

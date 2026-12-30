@@ -58,8 +58,9 @@ class ReleasePipelineGateTest {
         )) {
             assertTrue("secret wiring missing: $secret", workflow.contains(secret))
         }
-        assertTrue("versionCode sourced from run number",
-            workflow.contains("CI_VERSION_CODE: \${{ github.run_number }}"))
+        assertTrue("versionCode sourced from run number with +100 offset",
+            workflow.contains("code=\$((100 + \${{ github.run_number }}))") &&
+                workflow.contains("CI_VERSION_CODE: \${{ steps.ver.outputs.code }}"))
         assertTrue("commit sha sourced from push", workflow.contains("GIT_SHA: \${{ github.sha }}"))
         assertTrue("keystore decode is optional (unsigned fallback stays green)",
             workflow.contains("if [ -n \"\$KEYSTORE_BASE64\" ]"))

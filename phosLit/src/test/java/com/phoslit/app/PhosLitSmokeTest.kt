@@ -222,6 +222,8 @@ class PhosLitSmokeTest {
                 ByteArrayInputStream(hostile.toByteArray()), store
             )
             fail("traversal lutFileName accepted")
+        } catch (e: SecurityException) {
+            assertTrue("must name the offender", e.message!!.contains("lutFileName") || e.message!!.contains("lut filename"))
         } catch (e: IllegalArgumentException) {
             assertTrue("must name the offender", e.message!!.contains("lutFileName"))
         }
@@ -238,13 +240,12 @@ class PhosLitSmokeTest {
             closeEntry()
             finish()
         }
-        val t = PresetArchive.importFromStream(
-            ByteArrayInputStream(slip.toByteArray()), store
-        )
-        // The escaped entry is simply ignored (no lut.cube present); only the
-        // declared-and-read entries may be stored.
-        assertTrue("escaped entry written", store.luts.keys.none { it.contains("..") })
-        assertEquals("Slip", t.name)
+        try {
+            PresetArchive.importFromStream(ByteArrayInputStream(slip.toByteArray()), store)
+            fail("zip-slip entry must be rejected")
+        } catch (_: SecurityException) {
+            assertTrue("escaped entry written", store.luts.isEmpty())
+        }
 
         // (c) JSON over the hard size cap is refused, not buffered forever.
         val bomb = ByteArrayOutputStream()

@@ -82,11 +82,10 @@ class MathDirectionalGapTest {
             val c = render(mid, hiOnly.copy(splitBalance = bal))
             abs(c[0] - off[0])
         }
-        // Highlight mask = smooth(0.40+0.2*bal, 0.75+0.2*bal, luma): at mid
-        // grey, negative balance slides the band down (full tint), positive
-        // slides it up (no tint).
+        // 4-zone highlight mask: balL = clamp(luma + 0.35*bal, 0, 1);
+        // at mid grey, positive balance raises balL into highlights.
         assertTrue("highlight tint must follow the same balance gradient",
-            hiWash(-1f) > hiWash(1f) + 0.01f)
+            hiWash(1f) > hiWash(-1f) + 0.01f)
     }
 
     // ------------------------------------------ multi-UV boundary seal

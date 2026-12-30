@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "filmLitSuite"
-include(":phosLit", ":reelLit")
+include(":look-core", ":phosLit", ":reelLit")

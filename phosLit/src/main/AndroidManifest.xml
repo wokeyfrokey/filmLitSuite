@@ -42,6 +42,16 @@
                 <data
                     android:host="*"
                     android:mimeType="*/*"
+                    android:pathPattern=".*\\.filmlit"
+                    android:scheme="content" />
+                <data
+                    android:host="*"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.filmlit"
+                    android:scheme="file" />
+                <data
+                    android:host="*"
+                    android:mimeType="*/*"
                     android:pathPattern=".*\\.phoslit"
                     android:scheme="content" />
                 <data

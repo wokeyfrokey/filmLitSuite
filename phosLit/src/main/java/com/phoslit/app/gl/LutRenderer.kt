@@ -209,10 +209,27 @@ class LutRenderer(
     private var compositeHslActiveLoc = -1
     private var compositeSplitShadowHueLoc = -1
     private var compositeSplitShadowSatLoc = -1
+    private var compositeSplitShadowLumLoc = -1
+    private var compositeSplitMidtoneHueLoc = -1
+    private var compositeSplitMidtoneSatLoc = -1
+    private var compositeSplitMidtoneLumLoc = -1
     private var compositeSplitHighlightHueLoc = -1
     private var compositeSplitHighlightSatLoc = -1
+    private var compositeSplitHighlightLumLoc = -1
+    private var compositeSplitGlobalHueLoc = -1
+    private var compositeSplitGlobalSatLoc = -1
+    private var compositeSplitGlobalLumLoc = -1
+    private var compositeSplitBlendingLoc = -1
     private var compositeSplitBalanceLoc = -1
     private var compositeSplitActiveLoc = -1
+    private var compositeCalibRedHueLoc = -1
+    private var compositeCalibRedSatLoc = -1
+    private var compositeCalibGreenHueLoc = -1
+    private var compositeCalibGreenSatLoc = -1
+    private var compositeCalibBlueHueLoc = -1
+    private var compositeCalibBlueSatLoc = -1
+    private var compositeCalibActiveLoc = -1
+    private var compositeSharpenLoc = -1
     private var compositeBypassLoc = -1
     private var compositeCompareSplitLoc = -1
     private var compositeAspectRectLoc = -1
@@ -492,10 +509,27 @@ class LutRenderer(
         GLES30.glUniform1f(compositeHslActiveLoc, if (look.isHslNeutral()) 0f else 1f)
         GLES30.glUniform1f(compositeSplitShadowHueLoc, look.splitShadowHue.coerceIn(0f, 360f))
         GLES30.glUniform1f(compositeSplitShadowSatLoc, look.splitShadowSat.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeSplitShadowLumLoc, look.splitShadowLum.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeSplitMidtoneHueLoc, look.splitMidtoneHue.coerceIn(0f, 360f))
+        GLES30.glUniform1f(compositeSplitMidtoneSatLoc, look.splitMidtoneSat.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeSplitMidtoneLumLoc, look.splitMidtoneLum.coerceIn(-1f, 1f))
         GLES30.glUniform1f(compositeSplitHighlightHueLoc, look.splitHighlightHue.coerceIn(0f, 360f))
         GLES30.glUniform1f(compositeSplitHighlightSatLoc, look.splitHighlightSat.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeSplitHighlightLumLoc, look.splitHighlightLum.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeSplitGlobalHueLoc, look.splitGlobalHue.coerceIn(0f, 360f))
+        GLES30.glUniform1f(compositeSplitGlobalSatLoc, look.splitGlobalSat.coerceIn(0f, 1f))
+        GLES30.glUniform1f(compositeSplitGlobalLumLoc, look.splitGlobalLum.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeSplitBlendingLoc, look.splitBlending.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeSplitBalanceLoc, look.splitBalance.coerceIn(-1f, 1f))
         GLES30.glUniform1f(compositeSplitActiveLoc, if (look.isSplitNeutral()) 0f else 1f)
+        GLES30.glUniform1f(compositeCalibRedHueLoc, look.calibRedHue.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibRedSatLoc, look.calibRedSat.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibGreenHueLoc, look.calibGreenHue.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibGreenSatLoc, look.calibGreenSat.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibBlueHueLoc, look.calibBlueHue.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibBlueSatLoc, look.calibBlueSat.coerceIn(-1f, 1f))
+        GLES30.glUniform1f(compositeCalibActiveLoc, if (look.isCalibNeutral()) 0f else 1f)
+        GLES30.glUniform1f(compositeSharpenLoc, look.sharpen.coerceIn(0f, 1f))
         // Advanced analog physics (all zero = previous build, bit-identical path).
         GLES30.glUniform1f(compositeGrainClumpLoc, look.grainClump.coerceIn(0f, 1f))
         GLES30.glUniform1f(compositeHalationContrastLoc, look.halationContrast.coerceIn(0f, 1f))
@@ -835,10 +869,27 @@ class LutRenderer(
         compositeHslActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uHslActive")
         compositeSplitShadowHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowHue")
         compositeSplitShadowSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowSat")
+        compositeSplitShadowLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowLum")
+        compositeSplitMidtoneHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneHue")
+        compositeSplitMidtoneSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneSat")
+        compositeSplitMidtoneLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneLum")
         compositeSplitHighlightHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightHue")
         compositeSplitHighlightSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightSat")
+        compositeSplitHighlightLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightLum")
+        compositeSplitGlobalHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalHue")
+        compositeSplitGlobalSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalSat")
+        compositeSplitGlobalLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalLum")
+        compositeSplitBlendingLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitBlending")
         compositeSplitBalanceLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitBalance")
         compositeSplitActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitActive")
+        compositeCalibRedHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibRedHue")
+        compositeCalibRedSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibRedSat")
+        compositeCalibGreenHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibGreenHue")
+        compositeCalibGreenSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibGreenSat")
+        compositeCalibBlueHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibBlueHue")
+        compositeCalibBlueSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibBlueSat")
+        compositeCalibActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibActive")
+        compositeSharpenLoc = GLES30.glGetUniformLocation(compositeProgram, "uSharpen")
         compositeBypassLoc = GLES30.glGetUniformLocation(compositeProgram, "uBeforeAfterBypass")
         compositeCompareSplitLoc = GLES30.glGetUniformLocation(compositeProgram, "uCompareSplitX")
         compositeAspectRectLoc = GLES30.glGetUniformLocation(compositeProgram, "uAspectRect")
@@ -1383,8 +1434,25 @@ uniform float uSplitShadowHue;
 uniform float uSplitShadowSat;
 uniform float uSplitHighlightHue;
 uniform float uSplitHighlightSat;
+uniform float uSplitHighlightLum;
+uniform float uSplitShadowLum;
+uniform float uSplitMidtoneHue;
+uniform float uSplitMidtoneSat;
+uniform float uSplitMidtoneLum;
+uniform float uSplitGlobalHue;
+uniform float uSplitGlobalSat;
+uniform float uSplitGlobalLum;
+uniform float uSplitBlending;
 uniform float uSplitBalance;
 uniform float uSplitActive;
+uniform float uCalibRedHue;
+uniform float uCalibRedSat;
+uniform float uCalibGreenHue;
+uniform float uCalibGreenSat;
+uniform float uCalibBlueHue;
+uniform float uCalibBlueSat;
+uniform float uCalibActive;
+uniform float uSharpen;
 uniform float uGrainClump;
 uniform float uHalationContrast;
 uniform float uPaperDmaxTint;
@@ -1592,6 +1660,19 @@ void main() {
             + sampleCamCA(vCameraUv + vec2(soft.x, -soft.y), caOff) * 0.07
             + sampleCamCA(vCameraUv + vec2(-soft.x, soft.y), caOff) * 0.07;
         baseColor = mix(baseColor, softSum, clamp(uLensSoftness * 0.85, 0.0, 0.85));
+    }
+
+    // --- 1c) Luma-only 5-tap unsharp mask sharpen (noise-cored, zero hue fringe).
+    if (uSharpen > 0.001) {
+        highp vec2 sharpTexel = vec2(0.000926) / max(uPixelScale, vec2(1e-3));
+        vec3 sN = texture(uCameraTex, vCameraUv + vec2(0.0, sharpTexel.y)).rgb;
+        vec3 sS = texture(uCameraTex, vCameraUv - vec2(0.0, sharpTexel.y)).rgb;
+        vec3 sE = texture(uCameraTex, vCameraUv + vec2(sharpTexel.x, 0.0)).rgb;
+        vec3 sW = texture(uCameraTex, vCameraUv - vec2(sharpTexel.x, 0.0)).rgb;
+        float sC = dot(baseColor, LUMA_W);
+        float lapL = sC * 4.0 - (dot(sN, LUMA_W) + dot(sS, LUMA_W) + dot(sE, LUMA_W) + dot(sW, LUMA_W));
+        float sharpCore = smoothstep(0.010, 0.035, abs(lapL));
+        baseColor = clamp(baseColor + vec3(lapL * sharpCore * (uSharpen * 0.45)), 0.0, 1.0);
     }
 
     // --- 2) Basic tone: Exposure -> Brightness -> Warmth/Tint -> Contrast ->
@@ -1809,21 +1890,50 @@ void main() {
         }
     }
 
+    // --- 4d) RGB Primary Calibration (hue crosstalk + per-primary saturation).
+    if (uCalibActive > 0.5) {
+        color.g += color.r * uCalibRedHue * 0.15;
+        color.r += color.b * uCalibGreenHue * 0.12;
+        color.b += color.g * uCalibBlueHue * 0.12;
+        float calibSatTotal = abs(uCalibRedSat) + abs(uCalibGreenSat) + abs(uCalibBlueSat);
+        if (calibSatTotal > 0.001) {
+            vec3 cPos = max(color, 0.0);
+            float cSum = cPos.r + cPos.g + cPos.b + 1e-4;
+            vec3 pWeight = cPos / cSum;
+            float calibSatDelta = pWeight.r * uCalibRedSat + pWeight.g * uCalibGreenSat + pWeight.b * uCalibBlueSat;
+            float calibLuma = dot(color, LUMA_W);
+            color = clamp(mix(vec3(calibLuma), color, clamp(1.0 + calibSatDelta * 0.75, 0.0, 2.0)), 0.0, 1.0);
+        }
+    }
+
+    // --- 4e) 4-Zone Color Grading (Shadows, Midtones, Highlights, Global + per-wheel Lum).
     if (uSplitActive > 0.5) {
         float splitLuma = dot(clamp(color, 0.0, 1.0), LUMA_W);
-        float bal = uSplitBalance * 0.20;
-        float shMask = 1.0 - smoothstep(0.25 - bal, 0.60 - bal, splitLuma);
-        float hiMask = smoothstep(0.40 + bal, 0.75 + bal, splitLuma);
+        float balL = clamp(splitLuma + uSplitBalance * 0.35, 0.0, 1.0);
+        float spread = mix(0.15, 0.55, uSplitBlending);
+        float shMask = 1.0 - smoothstep(0.0, 0.5 + spread * 0.4, balL);
+        float hiMask = smoothstep(0.5 - spread * 0.4, 1.0, balL);
+        float midMask = clamp(1.0 - shMask - hiMask, 0.0, 1.0);
         if (uSplitShadowSat > 0.001) {
             vec3 shTint = hsv2rgb(vec3(uSplitShadowHue, 1.0, 1.0)) * uSplitShadowSat;
-            vec3 shCast = shTint - vec3(dot(shTint, LUMA_W));
-            color += shCast * shMask * 0.55;
+            color += (shTint - vec3(dot(shTint, LUMA_W))) * shMask * 0.35;
         }
+        if (abs(uSplitShadowLum) > 0.001) color += vec3(uSplitShadowLum * shMask * 0.20);
+        if (uSplitMidtoneSat > 0.001) {
+            vec3 midTint = hsv2rgb(vec3(uSplitMidtoneHue, 1.0, 1.0)) * uSplitMidtoneSat;
+            color += (midTint - vec3(dot(midTint, LUMA_W))) * midMask * 0.25;
+        }
+        if (abs(uSplitMidtoneLum) > 0.001) color += vec3(uSplitMidtoneLum * midMask * 0.20);
         if (uSplitHighlightSat > 0.001) {
             vec3 hiTint = hsv2rgb(vec3(uSplitHighlightHue, 1.0, 1.0)) * uSplitHighlightSat;
-            vec3 hiCast = hiTint - vec3(dot(hiTint, LUMA_W));
-            color += hiCast * hiMask * 0.55;
+            color += (hiTint - vec3(dot(hiTint, LUMA_W))) * hiMask * 0.35;
         }
+        if (abs(uSplitHighlightLum) > 0.001) color += vec3(uSplitHighlightLum * hiMask * 0.20);
+        if (uSplitGlobalSat > 0.001) {
+            vec3 glTint = hsv2rgb(vec3(uSplitGlobalHue, 1.0, 1.0)) * uSplitGlobalSat;
+            color += (glTint - vec3(dot(glTint, LUMA_W))) * 0.25;
+        }
+        if (abs(uSplitGlobalLum) > 0.001) color += vec3(uSplitGlobalLum * 0.20);
         color = clamp(color, 0.0, 1.0);
     }
 

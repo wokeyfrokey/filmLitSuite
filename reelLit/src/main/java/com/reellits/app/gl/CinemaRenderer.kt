@@ -138,23 +138,35 @@ class CinemaRenderer(
     private var uHasHsl = -1
     private var uShadowHue = -1
     private var uShadowSat = -1
+    private var uShadowLum = -1
     private var uMidtoneHue = -1
     private var uMidtoneSat = -1
+    private var uMidtoneLum = -1
     private var uHighlightHue = -1
     private var uHighlightSat = -1
+    private var uHighlightLum = -1
     private var uGlobalHue = -1
     private var uGlobalSat = -1
+    private var uGlobalLum = -1
+    private var uHasGrading = -1
     private var uSplitBlending = -1
     private var uSplitBalance = -1
     private var uCalib = -1
+    private var uHasCalib = -1
     private var uHalation = -1
+    private var uHalationContrast = -1
     private var uBloom = -1
     private var uLensSoftness = -1
+    private var uCornerSoftness = -1
     private var uHighlightRolloff = -1
+    private var uBlackFloor = -1
+    private var uPaperDmaxTint = -1
+    private var uPushPull = -1
     private var uColorDensity = -1
     private var uGrain = -1
     private var uGrainSize = -1
     private var uGrainSoftness = -1
+    private var uGrainClump = -1
     private var uGrainColor = -1
     private var uColorGrain = -1
     private var uLightLeak = -1
@@ -561,23 +573,35 @@ class CinemaRenderer(
         uHasHsl = loc(compositeProgram, "uHasHsl")
         uShadowHue = loc(compositeProgram, "uShadowHue")
         uShadowSat = loc(compositeProgram, "uShadowSat")
+        uShadowLum = loc(compositeProgram, "uShadowLum")
         uMidtoneHue = loc(compositeProgram, "uMidtoneHue")
         uMidtoneSat = loc(compositeProgram, "uMidtoneSat")
+        uMidtoneLum = loc(compositeProgram, "uMidtoneLum")
         uHighlightHue = loc(compositeProgram, "uHighlightHue")
         uHighlightSat = loc(compositeProgram, "uHighlightSat")
+        uHighlightLum = loc(compositeProgram, "uHighlightLum")
         uGlobalHue = loc(compositeProgram, "uGlobalHue")
         uGlobalSat = loc(compositeProgram, "uGlobalSat")
+        uGlobalLum = loc(compositeProgram, "uGlobalLum")
+        uHasGrading = loc(compositeProgram, "uHasGrading")
         uSplitBlending = loc(compositeProgram, "uSplitBlending")
         uSplitBalance = loc(compositeProgram, "uSplitBalance")
         uCalib = loc(compositeProgram, "uCalib")
+        uHasCalib = loc(compositeProgram, "uHasCalib")
         uHalation = loc(compositeProgram, "uHalation")
+        uHalationContrast = loc(compositeProgram, "uHalationContrast")
         uBloom = loc(compositeProgram, "uBloom")
         uLensSoftness = loc(compositeProgram, "uLensSoftness")
+        uCornerSoftness = loc(compositeProgram, "uCornerSoftness")
         uHighlightRolloff = loc(compositeProgram, "uHighlightRolloff")
+        uBlackFloor = loc(compositeProgram, "uBlackFloor")
+        uPaperDmaxTint = loc(compositeProgram, "uPaperDmaxTint")
+        uPushPull = loc(compositeProgram, "uPushPull")
         uColorDensity = loc(compositeProgram, "uColorDensity")
         uGrain = loc(compositeProgram, "uGrain")
         uGrainSize = loc(compositeProgram, "uGrainSize")
         uGrainSoftness = loc(compositeProgram, "uGrainSoftness")
+        uGrainClump = loc(compositeProgram, "uGrainClump")
         uGrainColor = loc(compositeProgram, "uGrainColor")
         uColorGrain = loc(compositeProgram, "uColorGrain")
         uLightLeak = loc(compositeProgram, "uLightLeak")
@@ -1000,12 +1024,21 @@ class CinemaRenderer(
 
         GLES30.glUniform1f(uShadowHue, params.shadowHue / 360f)
         GLES30.glUniform1f(uShadowSat, params.shadowSat)
+        GLES30.glUniform1f(uShadowLum, params.shadowLum)
         GLES30.glUniform1f(uMidtoneHue, params.midtoneHue / 360f)
         GLES30.glUniform1f(uMidtoneSat, params.midtoneSat)
+        GLES30.glUniform1f(uMidtoneLum, params.midtoneLum)
         GLES30.glUniform1f(uHighlightHue, params.highlightHue / 360f)
         GLES30.glUniform1f(uHighlightSat, params.highlightSat)
+        GLES30.glUniform1f(uHighlightLum, params.highlightLum)
         GLES30.glUniform1f(uGlobalHue, params.globalHue / 360f)
         GLES30.glUniform1f(uGlobalSat, params.globalSat)
+        GLES30.glUniform1f(uGlobalLum, params.globalLum)
+        val hasGrading = params.shadowSat > 0.001f || kotlin.math.abs(params.shadowLum) > 0.001f ||
+            params.midtoneSat > 0.001f || kotlin.math.abs(params.midtoneLum) > 0.001f ||
+            params.highlightSat > 0.001f || kotlin.math.abs(params.highlightLum) > 0.001f ||
+            params.globalSat > 0.001f || kotlin.math.abs(params.globalLum) > 0.001f
+        GLES30.glUniform1f(uHasGrading, if (hasGrading) 1f else 0f)
         GLES30.glUniform1f(uSplitBlending, params.splitBlending)
         GLES30.glUniform1f(uSplitBalance, params.splitBalance)
 
@@ -1013,15 +1046,23 @@ class CinemaRenderer(
         calibArr[2] = params.calibGreenHue; calibArr[3] = params.calibGreenSat
         calibArr[4] = params.calibBlueHue; calibArr[5] = params.calibBlueSat
         GLES30.glUniform1fv(uCalib, 6, calibArr, 0)
+        val hasCalib = calibArr.any { kotlin.math.abs(it) > 0.001f }
+        GLES30.glUniform1f(uHasCalib, if (hasCalib) 1f else 0f)
 
         GLES30.glUniform1f(uHalation, params.halation)
+        GLES30.glUniform1f(uHalationContrast, params.halationContrast.coerceIn(0f, 1f))
         GLES30.glUniform1f(uBloom, params.bloom)
         GLES30.glUniform1f(uLensSoftness, params.lensSoftness.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uCornerSoftness, params.cornerSoftness.coerceIn(0f, 1f))
         GLES30.glUniform1f(uHighlightRolloff, params.highlightRolloff.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uBlackFloor, params.blackFloor.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uPaperDmaxTint, params.paperDmaxTint.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uPushPull, params.pushPull.coerceIn(-2f, 2f))
         GLES30.glUniform1f(uColorDensity, params.colorDensity.coerceIn(0f, 1f))
         GLES30.glUniform1f(uGrain, params.grain)
         GLES30.glUniform1f(uGrainSize, params.grainSize)
         GLES30.glUniform1f(uGrainSoftness, params.grainSoftness.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uGrainClump, params.grainClump.coerceIn(0f, 1f))
         GLES30.glUniform1f(uGrainColor, params.grainColor.coerceIn(0f, 1f))
         GLES30.glUniform2f(uGrainOffset0, grainOff0X, grainOff0Y)
         GLES30.glUniform2f(uGrainOffset1, grainOff1X, grainOff1Y)
@@ -1749,23 +1790,35 @@ uniform float uHslLum[8];
 uniform float uHasHsl;
 uniform float uShadowHue;
 uniform float uShadowSat;
+uniform float uShadowLum;
 uniform float uMidtoneHue;
 uniform float uMidtoneSat;
+uniform float uMidtoneLum;
 uniform float uHighlightHue;
 uniform float uHighlightSat;
+uniform float uHighlightLum;
 uniform float uGlobalHue;
 uniform float uGlobalSat;
+uniform float uGlobalLum;
+uniform float uHasGrading;
 uniform float uSplitBlending;
 uniform float uSplitBalance;
 uniform float uCalib[6];
+uniform float uHasCalib;
 uniform float uHalation;
+uniform float uHalationContrast;
 uniform float uBloom;
 uniform float uLensSoftness;
+uniform float uCornerSoftness;
 uniform float uHighlightRolloff;
+uniform float uBlackFloor;
+uniform float uPaperDmaxTint;
+uniform float uPushPull;
 uniform float uColorDensity;
 uniform float uGrain;
 uniform float uGrainSize;
 uniform float uGrainSoftness;
+uniform float uGrainClump;
 uniform float uGrainColor;
 uniform float uColorGrain;
 uniform float uLightLeak;
@@ -2061,6 +2114,10 @@ void main() {
     vec3 col = sampleCamCA(uv, caOff);
     if (uLensSoftness > 0.001) {
         vec2 soft = (vec2(0.0028) * vec2(1.0, uFrameAspect)) / max(uContentScale, vec2(1e-3));
+        if (uCornerSoftness > 0.001) {
+            vec2 scD = surfUv - 0.5;
+            soft *= mix(1.0, min(dot(scD, scD) * 4.5, 1.0), uCornerSoftness);
+        }
         vec3 softSum = col * 0.36
             + (sampleCam(uv + soft)
                 + sampleCam(uv - soft)
@@ -2096,9 +2153,14 @@ void main() {
     // Warmth, Tint, Contrast, Dehaze or a LUT can never leak into Clarity.
     float rawPreGradeLuma = dot(max(col, 0.0), vec3(0.2126, 0.7152, 0.0722));
 
-    // Light & WB (phosLit R/B & G/M white-balance multipliers; brightness keeps
-    // reelLit's -1..1 slider mapping since phosLit's uniform range differs)
-    col *= exp2(uExposureEv);
+    // Light & WB (+ guarded Push/Pull coupled chemistry)
+    float effExposureEv = uExposureEv;
+    float effContrast = uContrast;
+    if (abs(uPushPull) > 0.001) {
+        effExposureEv += uPushPull * 0.35;
+        effContrast += uPushPull * 0.14;
+    }
+    col *= exp2(effExposureEv);
     col.r *= (1.0 + uWarmth * 0.15);
     col.b *= (1.0 - uWarmth * 0.15);
     col.r *= (1.0 + uTint * 0.07);
@@ -2106,8 +2168,13 @@ void main() {
     col.b *= (1.0 + uTint * 0.07);
     col += uBrightness * 0.22;
 
-    float cFactor = clamp(1.0 + uContrast, 0.2, 2.0);
+    float cFactor = clamp(1.0 + effContrast, 0.2, 2.0);
     col = (col - 0.5) * cFactor + 0.5;
+    if (uPushPull > 0.001) {
+        float ppLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        float ppToe = 1.0 - smoothstep(0.0, 0.4, ppLuma);
+        col += vec3(-0.032, 0.022, -0.012) * (uPushPull * ppToe);
+    }
 
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float shadowW = pow(clamp(1.0 - luma, 0.0, 1.0), 2.0);
@@ -2199,7 +2266,14 @@ void main() {
         float scatter = mix(1.0, 0.35, smoothstep(0.65, 1.0, dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
         vec3 glow = vec3(0.0);
         if (uHalation > 0.001) {
-            glow += blurEnergy * vec3(1.0, 0.24, 0.04) * (uHalation * 1.05 * scatter);
+            float haloGate = 1.0;
+            if (uHalationContrast > 0.001) {
+                float glowL = dot(blurCol, vec3(0.2126, 0.7152, 0.0722));
+                float baseL = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+                float edgeDiff = clamp((glowL - baseL) * 2.5 + 0.15, 0.0, 1.0);
+                haloGate = mix(1.0, edgeDiff, uHalationContrast);
+            }
+            glow += blurEnergy * vec3(1.0, 0.24, 0.04) * (uHalation * 1.05 * haloGate * scatter);
         }
         if (uBloom > 0.001) {
             glow += blurEnergy * (uBloom * 0.72 * scatter);
@@ -2318,32 +2392,38 @@ void main() {
         ));
     }
 
-    // Calibration RGB shifts (hue crosstalk + per-primary saturation; phosLit has no
-    // calibration stage, so zero values are a bit-exact no-op for 1:1 parity)
-    col.g += col.r * uCalib[0] * 0.15;
-    col.r += col.b * uCalib[2] * 0.12;
-    col.b += col.g * uCalib[4] * 0.12;
-    float calibSatTotal = abs(uCalib[1]) + abs(uCalib[3]) + abs(uCalib[5]);
-    if (calibSatTotal > 0.001) {
-        vec3 cPos = max(col, 0.0);
-        float cSum = cPos.r + cPos.g + cPos.b + 1e-4;
-        vec3 pWeight = cPos / cSum;
-        float calibSatDelta = pWeight.r * uCalib[1] + pWeight.g * uCalib[3] + pWeight.b * uCalib[5];
-        float calibLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = clamp(mix(vec3(calibLuma), col, clamp(1.0 + calibSatDelta * 0.75, 0.0, 2.0)), 0.0, 1.0);
+    // Calibration RGB shifts (guarded by uHasCalib for zero 4K overhead when neutral)
+    if (uHasCalib > 0.5) {
+        col.g += col.r * uCalib[0] * 0.15;
+        col.r += col.b * uCalib[2] * 0.12;
+        col.b += col.g * uCalib[4] * 0.12;
+        float calibSatTotal = abs(uCalib[1]) + abs(uCalib[3]) + abs(uCalib[5]);
+        if (calibSatTotal > 0.001) {
+            vec3 cPos = max(col, 0.0);
+            float cSum = cPos.r + cPos.g + cPos.b + 1e-4;
+            vec3 pWeight = cPos / cSum;
+            float calibSatDelta = pWeight.r * uCalib[1] + pWeight.g * uCalib[3] + pWeight.b * uCalib[5];
+            float calibLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = clamp(mix(vec3(calibLuma), col, clamp(1.0 + calibSatDelta * 0.75, 0.0, 2.0)), 0.0, 1.0);
+        }
     }
 
-    // Split Toning / Color Grading (Shadows, Midtones, Highlights, Global)
-    if (uShadowSat > 0.001 || uMidtoneSat > 0.001 || uHighlightSat > 0.001 || uGlobalSat > 0.001) {
+    // 4-Zone Color Grading (Shadows, Midtones, Highlights, Global + per-wheel Lum)
+    if (uHasGrading > 0.5) {
         float balL = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)) + uSplitBalance * 0.35, 0.0, 1.0);
         float spread = mix(0.15, 0.55, uSplitBlending);
         float shMask = 1.0 - smoothstep(0.0, 0.5 + spread * 0.4, balL);
         float hiMask = smoothstep(0.5 - spread * 0.4, 1.0, balL);
         float midMask = clamp(1.0 - shMask - hiMask, 0.0, 1.0);
         if (uShadowSat > 0.001) col += (hsvToRgb(vec3(uShadowHue, 1.0, 0.5)) - 0.5) * (uShadowSat * shMask * 0.35);
+        if (abs(uShadowLum) > 0.001) col += vec3(uShadowLum * shMask * 0.20);
         if (uMidtoneSat > 0.001) col += (hsvToRgb(vec3(uMidtoneHue, 1.0, 0.5)) - 0.5) * (uMidtoneSat * midMask * 0.25);
+        if (abs(uMidtoneLum) > 0.001) col += vec3(uMidtoneLum * midMask * 0.20);
         if (uHighlightSat > 0.001) col += (hsvToRgb(vec3(uHighlightHue, 1.0, 0.5)) - 0.5) * (uHighlightSat * hiMask * 0.35);
+        if (abs(uHighlightLum) > 0.001) col += vec3(uHighlightLum * hiMask * 0.20);
         if (uGlobalSat > 0.001) col += (hsvToRgb(vec3(uGlobalHue, 1.0, 0.5)) - 0.5) * (uGlobalSat * 0.25);
+        if (abs(uGlobalLum) > 0.001) col += vec3(uGlobalLum * 0.20);
+        col = clamp(col, 0.0, 1.0);
     }
 
     // 5. Film Finish & Temporal Flicker (highlight shoulder moved pre-LUT above)
@@ -2379,6 +2459,14 @@ void main() {
         float grainAmp = mix(0.48, 0.28, clamp(max(uGrainSoftness, uGrainColor), 0.0, 1.0));
         col = clamp(col + dyeNoise * (uGrain * grainAmp) * grainWeight, 0.0, 1.0);
     }
+    // Shadow-weighted silver-halide clumping (uses pre-baked uGrainCloudTex)
+    if (uGrainClump > 0.001) {
+        float clLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        float shadowBias = 1.0 - smoothstep(0.0, 0.65, clLuma);
+        float nc = texture(uGrainCloudTex, uv * vec2(0.85, 1.50) + uGrainOffset1).r - 0.5;
+        float clumpAmp = max(uGrain, 0.16) * (0.25 + 0.75 * shadowBias * shadowBias);
+        col = clamp(col + vec3(nc * uGrainClump * clumpAmp * 0.42), 0.0, 1.0);
+    }
     // phosLit stage 5b: RGB dye-cloud grain (1 cached texture fetch)
     if (uColorGrain > 0.001) {
         float cgScale = mix(1.0, 3.2, clamp(uGrainSize, 0.0, 1.0));
@@ -2404,17 +2492,32 @@ void main() {
         col += vec3(0.34, 0.12, 0.03) * leakMask * uLightLeak * 0.85 * breath;
     }
 
+    // Print black floor: toe-only lift below ~0.30 luma
+    if (uBlackFloor > 0.001) {
+        float floorLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        float toe = 1.0 - smoothstep(0.0, 0.30, floorLuma);
+        col += vec3(1.0, 0.985, 0.965) * (uBlackFloor * 0.15 * toe * toe);
+    }
+
     // Matte Fade (phosLit stage 5d print washout: exposure-like contrast drop
     // across the whole ramp with a +0.10*f black floor — identical at f=1 to
     // the old mix form but with phosLit's exact floor constant)
     col = col * (1.0 - uFade * 0.24) + (uFade * 0.16);
+    if (uPaperDmaxTint > 0.001) {
+        float dmaxLuma = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+        col += vec3(0.060, 0.075, 0.088) * uPaperDmaxTint * (1.0 - smoothstep(0.0, 0.35, dmaxLuma));
+    }
 
     // Vignette (pixel-isotropic circular corner-normalized falloff matching phosLit)
     if (uVignette > 0.001) {
         vec2 vigC = (surfUv - 0.5) * pScale;
+        if (uCornerSoftness > 0.001) {
+            vigC *= vec2(mix(1.0, 1.12, uCornerSoftness), mix(1.0, 0.92, uCornerSoftness));
+        }
         float cornerSq = max(0.25 * dot(pScale, pScale), 1e-4);
         float nd = dot(vigC, vigC) / cornerSq;
-        col *= clamp(1.0 - nd * uVignette * 1.2, 0.0, 1.0);
+        float vigFall = nd * uVignette * 1.2 + uCornerSoftness * nd * nd * 0.45;
+        col *= clamp(1.0 - vigFall, 0.0, 1.0);
     }
 
     // Temporal Light Flicker

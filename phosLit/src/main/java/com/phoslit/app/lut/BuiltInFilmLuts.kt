@@ -31,13 +31,23 @@ object BuiltInFilmLuts {
     /** Human-friendly label for badges / editor rows; null maps to Identity upstream. */
     fun displayLabel(fileName: String?): String? = when {
         fileName == null -> null
-        isBuiltin(fileName) -> recipes[keyOf(fileName)]?.display ?: keyOf(fileName)
+        isBuiltin(fileName) -> {
+            val key = keyOf(fileName)
+            recipes[key]?.display ?: com.filmlit.core.BuiltInFilmLuts.displayLabel(fileName) ?: key
+        }
         else -> fileName.removeSuffix(".cube")
     }
 
     suspend fun get(key: String): CubeLut? = withContext(Dispatchers.Default) {
         cached[key]?.let { return@withContext it }
-        if (!recipes.containsKey(key)) return@withContext null
+        if (!recipes.containsKey(key)) {
+            val core = com.filmlit.core.BuiltInFilmLuts.get(key) ?: return@withContext null
+            return@withContext CubeLut(
+                title = core.title,
+                size = core.size,
+                data = core.toDirectFloatBuffer()
+            ).also { cached[key] = it }
+        }
         mutex.withLock {
             cached[key] ?: buildLut(key).also { cached[key] = it }
         }

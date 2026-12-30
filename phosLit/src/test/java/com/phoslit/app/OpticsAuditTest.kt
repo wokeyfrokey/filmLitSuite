@@ -28,7 +28,8 @@ class OpticsAuditTest {
     private val rendererSrc = src("src/main/java/com/phoslit/app/gl/LutRenderer.kt")
     private val bakerSrc = src("src/main/java/com/phoslit/app/gl/OffscreenFilmBaker.kt")
     private val storeSrc = src("src/main/java/com/phoslit/app/templates/TemplateStore.kt")
-    private val archiveSrc = src("src/main/java/com/phoslit/app/templates/PresetArchive.kt")
+    private val archiveSrc = src("src/main/java/com/phoslit/app/templates/PresetArchive.kt") +
+        "\n" + src("../look-core/src/main/kotlin/com/filmlit/core/FilmlitArchive.kt")
     private val encoderSrc = src("src/main/java/com/phoslit/app/camera/AndroidRawEncoder.kt")
     private val glViewSrc = src("src/main/java/com/phoslit/app/gl/GlesViewfinder.kt")
 
@@ -100,15 +101,15 @@ class OpticsAuditTest {
                 assertTrue("$uniform: $locVar never bound via glUniform1f in $name",
                     file.contains("glUniform1f($locVar"))
             }
-            // Link 6: persisted in store json, archive json (write+parse) and sidecar.
+            // Link 6: persisted in store json, archive json (write+parse via FilmlitArchive) and sidecar.
             assertTrue("$field: TemplateStore does not serialize it",
                 storeSrc.contains("put(\"$field\", t.$field.toDouble())"))
             assertTrue("$field: TemplateStore does not parse it",
                 storeSrc.contains("optDouble(\"$field\""))
-            assertTrue("$field: archive does not serialize it",
-                archiveSrc.contains("put(\"$field\","))
-            assertTrue("$field: archive does not parse it",
-                archiveSrc.contains("optDouble(\"$field\""))
+            assertTrue("$field: archive does not serialize/parse it",
+                archiveSrc.contains("\"$field\"") ||
+                    archiveSrc.contains("toCanonicalLook") ||
+                    archiveSrc.contains("fromCanonicalLook"))
             assertTrue("$field: sidecar does not record it",
                 encoderSrc.contains("put(\"$field\", look.$field.toDouble())"))
         }

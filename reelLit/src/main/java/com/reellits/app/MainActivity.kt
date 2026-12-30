@@ -264,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                     PresetArchive.exportTo(out, activePreset)
                 } ?: error("Could not open output stream")
             }.onSuccess {
-                Toast.makeText(this@MainActivity, "Exported ${activePreset.name}.phoslit", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Exported ${PresetArchive.suggestedFileName(activePreset.name)}", Toast.LENGTH_SHORT).show()
             }.onFailure {
                 Toast.makeText(this@MainActivity, "Export failed: ${it.message}", Toast.LENGTH_LONG).show()
             }
@@ -585,7 +585,7 @@ class MainActivity : AppCompatActivity() {
         b.btnSettingsExportPreset.setOnClickListener { view ->
             haptic(view)
             val safeName = activePreset.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            presetExportLauncher.launch("$safeName.phoslit")
+            presetExportLauncher.launch(PresetArchive.suggestedFileName(activePreset.name))
         }
 
         b.btnSettingsImportLut.setOnClickListener { view ->
@@ -1353,15 +1353,36 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 b.editorContent.addView(wheel)
+                val curLum = when (activeGradeWheel) {
+                    0 -> p.shadowLum
+                    1 -> p.midtoneLum
+                    2 -> p.highlightLum
+                    else -> p.globalLum
+                }
+                addParamRow("Luminance", curLum, -1f, 1f, 0f) { v ->
+                    updateActivePreset(false) {
+                        when (activeGradeWheel) {
+                            0 -> it.copy(shadowLum = v)
+                            1 -> it.copy(midtoneLum = v)
+                            2 -> it.copy(highlightLum = v)
+                            else -> it.copy(globalLum = v)
+                        }
+                    }
+                }
                 addParamRow("Blending", p.splitBlending, 0f, 1f, 0.5f) { v -> updateActivePreset(false) { it.copy(splitBlending = v) } }
                 addParamRow("Balance", p.splitBalance, -1f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(splitBalance = v) } }
             }
             EditorTab.EFFECTS -> {
                 addParamRow("Halation", p.halation, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(halation = v) } }
+                addParamRow("Halation Contrast", p.halationContrast, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(halationContrast = v) } }
                 addParamRow("Bloom", p.bloom, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(bloom = v) } }
+                addParamRow("Push / Pull", p.pushPull, -2f, 2f, 0f) { v -> updateActivePreset(false) { it.copy(pushPull = v) } }
+                addParamRow("Black Floor", p.blackFloor, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(blackFloor = v) } }
+                addParamRow("Paper Dmax", p.paperDmaxTint, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(paperDmaxTint = v) } }
                 addParamRow("Grain", p.grain, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grain = v) } }
                 addParamRow("Grain Size", p.grainSize, 0f, 1f, 0.5f) { v -> updateActivePreset(false) { it.copy(grainSize = v) } }
                 addParamRow("Grain Softness", p.grainSoftness, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grainSoftness = v) } }
+                addParamRow("Grain Clump", p.grainClump, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grainClump = v) } }
                 addParamRow("Grain Color", p.grainColor, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(grainColor = v) } }
                 addParamRow("Color Grain", p.colorGrain, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(colorGrain = v) } }
                 addParamRow("Light Leak", p.lightLeak, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(lightLeak = v) } }
@@ -1375,6 +1396,7 @@ class MainActivity : AppCompatActivity() {
             EditorTab.OPTICS -> {
                 addParamRow("Chroma Aberration", p.chromaAberration, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(chromaAberration = v) } }
                 addParamRow("Lens Softness", p.lensSoftness, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(lensSoftness = v) } }
+                addParamRow("Corner Softness", p.cornerSoftness, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(cornerSoftness = v) } }
                 addParamRow("Vignette", p.vignette, 0f, 1f, 0f) { v -> updateActivePreset(false) { it.copy(vignette = v) } }
             }
             EditorTab.CALIB -> {
@@ -1744,18 +1766,21 @@ class MainActivity : AppCompatActivity() {
                 )
                 EditorTab.COLOR -> p.copy(vibrance = 0f, saturation = 0f, colorDensity = 0f, hslBands = CinemaLookParams.DEFAULT_HSL_BANDS)
                 EditorTab.GRADING -> p.copy(
-                    shadowHue = 0f, shadowSat = 0f, midtoneHue = 0f, midtoneSat = 0f,
-                    highlightHue = 0f, highlightSat = 0f, globalHue = 0f, globalSat = 0f,
+                    shadowHue = 0f, shadowSat = 0f, shadowLum = 0f,
+                    midtoneHue = 0f, midtoneSat = 0f, midtoneLum = 0f,
+                    highlightHue = 0f, highlightSat = 0f, highlightLum = 0f,
+                    globalHue = 0f, globalSat = 0f, globalLum = 0f,
                     splitBlending = 0.5f, splitBalance = 0f
                 )
                 EditorTab.EFFECTS -> p.copy(
-                    halation = 0f, bloom = 0f,
-                    grain = 0f, grainSize = 0.5f, grainSoftness = 0f, grainColor = 0f,
+                    halation = 0f, halationContrast = 0f, bloom = 0f,
+                    pushPull = 0f, blackFloor = 0f, paperDmaxTint = 0f,
+                    grain = 0f, grainSize = 0.5f, grainSoftness = 0f, grainClump = 0f, grainColor = 0f,
                     colorGrain = 0f, lightLeak = 0f,
                     fade = 0f, vignette = 0f
                 )
                 EditorTab.DETAIL -> p.copy(sharpen = 0f, clarity = 0f)
-                EditorTab.OPTICS -> p.copy(chromaAberration = 0f, lensSoftness = 0f, vignette = 0f)
+                EditorTab.OPTICS -> p.copy(chromaAberration = 0f, lensSoftness = 0f, cornerSoftness = 0f, vignette = 0f)
                 EditorTab.CALIB -> p.copy(
                     calibRedHue = 0f, calibRedSat = 0f, calibGreenHue = 0f,
                     calibGreenSat = 0f, calibBlueHue = 0f, calibBlueSat = 0f

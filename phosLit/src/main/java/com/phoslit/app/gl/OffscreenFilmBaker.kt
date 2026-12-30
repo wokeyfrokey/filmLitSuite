@@ -128,10 +128,27 @@ class OffscreenFilmBaker {
     private var compositeHslActiveLoc = -1
     private var compositeSplitShadowHueLoc = -1
     private var compositeSplitShadowSatLoc = -1
+    private var compositeSplitShadowLumLoc = -1
+    private var compositeSplitMidtoneHueLoc = -1
+    private var compositeSplitMidtoneSatLoc = -1
+    private var compositeSplitMidtoneLumLoc = -1
     private var compositeSplitHighlightHueLoc = -1
     private var compositeSplitHighlightSatLoc = -1
+    private var compositeSplitHighlightLumLoc = -1
+    private var compositeSplitGlobalHueLoc = -1
+    private var compositeSplitGlobalSatLoc = -1
+    private var compositeSplitGlobalLumLoc = -1
+    private var compositeSplitBlendingLoc = -1
     private var compositeSplitBalanceLoc = -1
     private var compositeSplitActiveLoc = -1
+    private var compositeCalibRedHueLoc = -1
+    private var compositeCalibRedSatLoc = -1
+    private var compositeCalibGreenHueLoc = -1
+    private var compositeCalibGreenSatLoc = -1
+    private var compositeCalibBlueHueLoc = -1
+    private var compositeCalibBlueSatLoc = -1
+    private var compositeCalibActiveLoc = -1
+    private var compositeSharpenLoc = -1
     private var compositeBypassLoc = -1
     private var compositeCompareSplitLoc = -1
     private var compositeAspectRectLoc = -1
@@ -495,10 +512,27 @@ class OffscreenFilmBaker {
         compositeHslActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uHslActive")
         compositeSplitShadowHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowHue")
         compositeSplitShadowSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowSat")
+        compositeSplitShadowLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitShadowLum")
+        compositeSplitMidtoneHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneHue")
+        compositeSplitMidtoneSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneSat")
+        compositeSplitMidtoneLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitMidtoneLum")
         compositeSplitHighlightHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightHue")
         compositeSplitHighlightSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightSat")
+        compositeSplitHighlightLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitHighlightLum")
+        compositeSplitGlobalHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalHue")
+        compositeSplitGlobalSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalSat")
+        compositeSplitGlobalLumLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitGlobalLum")
+        compositeSplitBlendingLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitBlending")
         compositeSplitBalanceLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitBalance")
         compositeSplitActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uSplitActive")
+        compositeCalibRedHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibRedHue")
+        compositeCalibRedSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibRedSat")
+        compositeCalibGreenHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibGreenHue")
+        compositeCalibGreenSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibGreenSat")
+        compositeCalibBlueHueLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibBlueHue")
+        compositeCalibBlueSatLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibBlueSat")
+        compositeCalibActiveLoc = GLES30.glGetUniformLocation(compositeProgram, "uCalibActive")
+        compositeSharpenLoc = GLES30.glGetUniformLocation(compositeProgram, "uSharpen")
         compositeBypassLoc = GLES30.glGetUniformLocation(compositeProgram, "uBeforeAfterBypass")
         compositeCompareSplitLoc = GLES30.glGetUniformLocation(compositeProgram, "uCompareSplitX")
         compositeAspectRectLoc = GLES30.glGetUniformLocation(compositeProgram, "uAspectRect")
@@ -779,10 +813,27 @@ class OffscreenFilmBaker {
                 GLES30.glUniform1f(compositeHslActiveLoc, if (look.isHslNeutral()) 0f else 1f)
                 GLES30.glUniform1f(compositeSplitShadowHueLoc, look.splitShadowHue.coerceIn(0f, 360f))
                 GLES30.glUniform1f(compositeSplitShadowSatLoc, look.splitShadowSat.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeSplitShadowLumLoc, look.splitShadowLum.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeSplitMidtoneHueLoc, look.splitMidtoneHue.coerceIn(0f, 360f))
+                GLES30.glUniform1f(compositeSplitMidtoneSatLoc, look.splitMidtoneSat.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeSplitMidtoneLumLoc, look.splitMidtoneLum.coerceIn(-1f, 1f))
                 GLES30.glUniform1f(compositeSplitHighlightHueLoc, look.splitHighlightHue.coerceIn(0f, 360f))
                 GLES30.glUniform1f(compositeSplitHighlightSatLoc, look.splitHighlightSat.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeSplitHighlightLumLoc, look.splitHighlightLum.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeSplitGlobalHueLoc, look.splitGlobalHue.coerceIn(0f, 360f))
+                GLES30.glUniform1f(compositeSplitGlobalSatLoc, look.splitGlobalSat.coerceIn(0f, 1f))
+                GLES30.glUniform1f(compositeSplitGlobalLumLoc, look.splitGlobalLum.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeSplitBlendingLoc, look.splitBlending.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeSplitBalanceLoc, look.splitBalance.coerceIn(-1f, 1f))
                 GLES30.glUniform1f(compositeSplitActiveLoc, if (look.isSplitNeutral()) 0f else 1f)
+                GLES30.glUniform1f(compositeCalibRedHueLoc, look.calibRedHue.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibRedSatLoc, look.calibRedSat.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibGreenHueLoc, look.calibGreenHue.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibGreenSatLoc, look.calibGreenSat.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibBlueHueLoc, look.calibBlueHue.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibBlueSatLoc, look.calibBlueSat.coerceIn(-1f, 1f))
+                GLES30.glUniform1f(compositeCalibActiveLoc, if (look.isCalibNeutral()) 0f else 1f)
+                GLES30.glUniform1f(compositeSharpenLoc, look.sharpen.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeGrainClumpLoc, look.grainClump.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositeHalationContrastLoc, look.halationContrast.coerceIn(0f, 1f))
                 GLES30.glUniform1f(compositePaperDmaxLoc, look.paperDmaxTint.coerceIn(0f, 1f))

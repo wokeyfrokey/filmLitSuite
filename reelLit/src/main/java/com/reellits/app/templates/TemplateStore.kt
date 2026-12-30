@@ -308,12 +308,16 @@ class TemplateStore(context: Context) {
             })
             put("shadowHue", p.shadowHue.toDouble())
             put("shadowSat", p.shadowSat.toDouble())
+            put("shadowLum", p.shadowLum.toDouble())
             put("midtoneHue", p.midtoneHue.toDouble())
             put("midtoneSat", p.midtoneSat.toDouble())
+            put("midtoneLum", p.midtoneLum.toDouble())
             put("highlightHue", p.highlightHue.toDouble())
             put("highlightSat", p.highlightSat.toDouble())
+            put("highlightLum", p.highlightLum.toDouble())
             put("globalHue", p.globalHue.toDouble())
             put("globalSat", p.globalSat.toDouble())
+            put("globalLum", p.globalLum.toDouble())
             put("splitBlending", p.splitBlending.toDouble())
             put("splitBalance", p.splitBalance.toDouble())
             put("calibRedHue", p.calibRedHue.toDouble())
@@ -323,11 +327,17 @@ class TemplateStore(context: Context) {
             put("calibBlueHue", p.calibBlueHue.toDouble())
             put("calibBlueSat", p.calibBlueSat.toDouble())
             put("halation", p.halation.toDouble())
+            put("halationContrast", p.halationContrast.toDouble())
             put("bloom", p.bloom.toDouble())
+            put("cornerSoftness", p.cornerSoftness.toDouble())
             put("highlightRolloff", p.highlightRolloff.toDouble())
+            put("blackFloor", p.blackFloor.toDouble())
+            put("paperDmaxTint", p.paperDmaxTint.toDouble())
+            put("pushPull", p.pushPull.toDouble())
             put("grain", p.grain.toDouble())
             put("grainSize", p.grainSize.toDouble())
             put("grainSoftness", p.grainSoftness.toDouble())
+            put("grainClump", p.grainClump.toDouble())
             put("grainColor", p.grainColor.toDouble())
             put("colorGrain", p.colorGrain.toDouble())
             put("lightLeak", p.lightLeak.toDouble())
@@ -447,12 +457,16 @@ class TemplateStore(context: Context) {
                 hslBands = hsl,
                 shadowHue = o.optDouble("shadowHue", o.optDouble("splitShadowHue", 0.0)).toFloat(),
                 shadowSat = o.optDouble("shadowSat", o.optDouble("splitShadowSat", 0.0)).toFloat(),
+                shadowLum = o.optDouble("shadowLum", o.optDouble("splitShadowLum", 0.0)).toFloat(),
                 midtoneHue = o.optDouble("midtoneHue", 0.0).toFloat(),
                 midtoneSat = o.optDouble("midtoneSat", 0.0).toFloat(),
+                midtoneLum = o.optDouble("midtoneLum", 0.0).toFloat(),
                 highlightHue = o.optDouble("highlightHue", o.optDouble("splitHighlightHue", 0.0)).toFloat(),
                 highlightSat = o.optDouble("highlightSat", o.optDouble("splitHighlightSat", 0.0)).toFloat(),
+                highlightLum = o.optDouble("highlightLum", o.optDouble("splitHighlightLum", 0.0)).toFloat(),
                 globalHue = o.optDouble("globalHue", 0.0).toFloat(),
                 globalSat = o.optDouble("globalSat", 0.0).toFloat(),
+                globalLum = o.optDouble("globalLum", 0.0).toFloat(),
                 splitBlending = o.optDouble("splitBlending", 0.5).toFloat(),
                 splitBalance = o.optDouble("splitBalance", 0.0).toFloat(),
                 calibRedHue = o.optDouble("calibRedHue", 0.0).toFloat(),
@@ -462,11 +476,17 @@ class TemplateStore(context: Context) {
                 calibBlueHue = o.optDouble("calibBlueHue", 0.0).toFloat(),
                 calibBlueSat = o.optDouble("calibBlueSat", 0.0).toFloat(),
                 halation = o.optDouble("halation", 0.0).toFloat(),
+                halationContrast = o.optDouble("halationContrast", 0.0).toFloat().coerceIn(0f, 1f),
                 bloom = o.optDouble("bloom", 0.0).toFloat(),
+                cornerSoftness = o.optDouble("cornerSoftness", 0.0).toFloat().coerceIn(0f, 1f),
                 highlightRolloff = o.optDouble("highlightRolloff", 0.0).toFloat().coerceIn(0f, 1f),
+                blackFloor = o.optDouble("blackFloor", 0.0).toFloat().coerceIn(0f, 1f),
+                paperDmaxTint = o.optDouble("paperDmaxTint", 0.0).toFloat().coerceIn(0f, 1f),
+                pushPull = o.optDouble("pushPull", 0.0).toFloat().coerceIn(-2f, 2f),
                 grain = o.optDouble("grain", 0.0).toFloat(),
                 grainSize = effGrainSize,
                 grainSoftness = o.optDouble("grainSoftness", 0.0).toFloat().coerceIn(0f, 1f),
+                grainClump = o.optDouble("grainClump", 0.0).toFloat().coerceIn(0f, 1f),
                 grainColor = o.optDouble("grainColor", 0.0).toFloat().coerceIn(0f, 1f),
                 colorGrain = o.optDouble("colorGrain", 0.0).toFloat(),
                 lightLeak = o.optDouble("lightLeak", 0.0).toFloat(),

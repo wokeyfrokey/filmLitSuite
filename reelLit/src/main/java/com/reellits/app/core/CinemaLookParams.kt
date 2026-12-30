@@ -119,15 +119,19 @@ data class CinemaLookParams(
     val colorDensity: Float = 0f,         // 0.0..1.0 — Stage 6B subtractive CMY dye density
     val hslBands: List<HslAdjustment> = DEFAULT_HSL_BANDS,
 
-    // Grading / Split Toning
+    // Grading / Split Toning (4 zones: Hue, Sat, per-wheel Luminance)
     val shadowHue: Float = 0f,            // 0..360
     val shadowSat: Float = 0f,            // 0..1
+    val shadowLum: Float = 0f,            // -1..1
     val midtoneHue: Float = 0f,           // 0..360
     val midtoneSat: Float = 0f,           // 0..1
+    val midtoneLum: Float = 0f,           // -1..1
     val highlightHue: Float = 0f,         // 0..360
     val highlightSat: Float = 0f,         // 0..1
+    val highlightLum: Float = 0f,         // -1..1
     val globalHue: Float = 0f,            // 0..360
     val globalSat: Float = 0f,            // 0..1
+    val globalLum: Float = 0f,            // -1..1
     val splitBlending: Float = 0.5f,      // 0..1
     val splitBalance: Float = 0f,         // -1..1
 
@@ -139,13 +143,19 @@ data class CinemaLookParams(
     val calibBlueHue: Float = 0f,         // -1..1
     val calibBlueSat: Float = 0f,         // -1..1
 
-    // Film Finish / Effects
+    // Film Finish / Effects (+ 6 film-physics params from phosLit)
     val halation: Float = 0f,             // 0..1
+    val halationContrast: Float = 0f,     // 0..1
     val bloom: Float = 0f,                // 0..1
+    val cornerSoftness: Float = 0f,       // 0..1
     val highlightRolloff: Float = 0f,     // 0..1
+    val blackFloor: Float = 0f,           // 0..1
+    val paperDmaxTint: Float = 0f,        // 0..1
+    val pushPull: Float = 0f,             // -2..2
     val grain: Float = 0f,                // 0..1
     val grainSize: Float = 0.5f,          // 0..1
     val grainSoftness: Float = 0f,        // 0.0..1.0 — Stage 7 organic two-octave dye-cloud softness
+    val grainClump: Float = 0f,           // 0..1
     val grainColor: Float = 0f,           // 0.0..1.0 — Stage 7 3-layer CMY chromatic grain
     val colorGrain: Float = 0f,           // 0..1
     val lightLeak: Float = 0f,            // 0..1
@@ -167,6 +177,92 @@ data class CinemaLookParams(
     val lightLeakEdge: LightLeakEdge = LightLeakEdge.LEFT,
     val lightLeakTone: LightLeakTone = LightLeakTone.AMBER_BURN
 ) {
+    fun toCanonicalLook(): com.filmlit.core.CanonicalLook {
+        val isCore = com.filmlit.core.BuiltInFilmLuts.isCoreCatalogId(lutId)
+        val builtinId = lutId.takeIf { it != "raw_clean" && isCore }
+        val fileName = lutId.takeIf { it != "raw_clean" && !isCore && it.endsWith(".cube") }
+        val mp = com.filmlit.core.MotionParams(
+            gateWeave = gateWeave,
+            imperfectionShake = imperfectionShake,
+            rollingShake = rollingShake,
+            flicker = flicker,
+            aspectGate = com.filmlit.core.AspectGate.fromKey(aspectGate.name),
+            reelCadence = com.filmlit.core.ReelCadence.fromKey(reelCadence.name),
+            frameOffsetJitter = frameOffsetJitter,
+            frameLineSlip = frameLineSlip,
+            lightLeakIntensity = lightLeakIntensity,
+            lightLeakFrequency = lightLeakFrequency,
+            lightLeakSpeed = lightLeakSpeed,
+            lightLeakEdge = com.filmlit.core.LightLeakEdge.fromKey(lightLeakEdge.name),
+            lightLeakTone = com.filmlit.core.LightLeakTone.fromKey(lightLeakTone.name)
+        )
+        fun flatCurve(pts: List<CurvePoint>): FloatArray {
+            val out = FloatArray(pts.size * 2)
+            pts.forEachIndexed { idx, pt -> out[idx * 2] = pt.x; out[idx * 2 + 1] = pt.y }
+            return com.filmlit.core.ToneCurveMath.sanitize(out)
+        }
+        return com.filmlit.core.CanonicalLook(
+            lutBuiltinId = builtinId,
+            lutFileName = fileName,
+            lutIntensity = intensity,
+            exposureEv = exposureEv.coerceIn(-2f, 2f),
+            brightness = brightness,
+            contrast = contrast,
+            highlights = highlights,
+            shadows = shadows,
+            whites = whites,
+            blacks = blacks,
+            blackFloor = blackFloor,
+            clarity = clarity,
+            dehaze = dehaze,
+            highlightRolloff = highlightRolloff,
+            warmth = warmth,
+            tint = tint,
+            curveLuma = flatCurve(lumaCurve),
+            curveRed = flatCurve(redCurve),
+            curveGreen = flatCurve(greenCurve),
+            curveBlue = flatCurve(blueCurve),
+            vibrance = vibrance,
+            saturation = saturation,
+            colorDensity = colorDensity,
+            hsl = List(HslBand.entries.size) { i ->
+                val a = hslBands.getOrNull(i) ?: HslAdjustment()
+                com.filmlit.core.HslBandGrade(a.hue, a.saturation, a.luminance)
+            },
+            gradingShadows = com.filmlit.core.ColorWheelGrade(shadowHue, shadowSat, shadowLum),
+            gradingMidtones = com.filmlit.core.ColorWheelGrade(midtoneHue, midtoneSat, midtoneLum),
+            gradingHighlights = com.filmlit.core.ColorWheelGrade(highlightHue, highlightSat, highlightLum),
+            gradingGlobal = com.filmlit.core.ColorWheelGrade(globalHue, globalSat, globalLum),
+            gradingBlending = splitBlending,
+            gradingBalance = splitBalance,
+            calibRedHue = calibRedHue,
+            calibRedSat = calibRedSat,
+            calibGreenHue = calibGreenHue,
+            calibGreenSat = calibGreenSat,
+            calibBlueHue = calibBlueHue,
+            calibBlueSat = calibBlueSat,
+            sharpen = sharpen,
+            lensSoftness = lensSoftness,
+            cornerSoftness = cornerSoftness,
+            chromaAberration = chromaAberration,
+            halation = halation,
+            halationContrast = halationContrast,
+            bloom = bloom,
+            grain = grain,
+            grainSize = grainSize,
+            grainSoftness = grainSoftness,
+            grainClump = grainClump,
+            grainColor = grainColor,
+            colorGrain = colorGrain,
+            fade = fade,
+            paperDmaxTint = paperDmaxTint,
+            lightLeak = lightLeak,
+            vignette = vignette,
+            pushPull = pushPull,
+            motion = mp
+        ).sanitized()
+    }
+
     /** True when the 1/4-res Gaussian ping-pong blur pass can be completely skipped. */
     val needsBlurPass: Boolean
         get() = halation > 0.001f || bloom > 0.001f || abs(clarity) > 0.001f
@@ -235,12 +331,16 @@ data class CinemaLookParams(
         },
         shadowHue = shadowHue.wrapHue(),
         shadowSat = shadowSat.finiteOr(0f).coerceIn(0f, 1f),
+        shadowLum = shadowLum.finiteOr(0f).coerceIn(-1f, 1f),
         midtoneHue = midtoneHue.wrapHue(),
         midtoneSat = midtoneSat.finiteOr(0f).coerceIn(0f, 1f),
+        midtoneLum = midtoneLum.finiteOr(0f).coerceIn(-1f, 1f),
         highlightHue = highlightHue.wrapHue(),
         highlightSat = highlightSat.finiteOr(0f).coerceIn(0f, 1f),
+        highlightLum = highlightLum.finiteOr(0f).coerceIn(-1f, 1f),
         globalHue = globalHue.wrapHue(),
         globalSat = globalSat.finiteOr(0f).coerceIn(0f, 1f),
+        globalLum = globalLum.finiteOr(0f).coerceIn(-1f, 1f),
         splitBlending = splitBlending.finiteOr(0.5f).coerceIn(0f, 1f),
         splitBalance = splitBalance.finiteOr(0f).coerceIn(-1f, 1f),
         calibRedHue = calibRedHue.finiteOr(0f).coerceIn(-1f, 1f),
@@ -250,11 +350,17 @@ data class CinemaLookParams(
         calibBlueHue = calibBlueHue.finiteOr(0f).coerceIn(-1f, 1f),
         calibBlueSat = calibBlueSat.finiteOr(0f).coerceIn(-1f, 1f),
         halation = halation.finiteOr(0f).coerceIn(0f, 1f),
+        halationContrast = halationContrast.finiteOr(0f).coerceIn(0f, 1f),
         bloom = bloom.finiteOr(0f).coerceIn(0f, 1f),
+        cornerSoftness = cornerSoftness.finiteOr(0f).coerceIn(0f, 1f),
         highlightRolloff = highlightRolloff.finiteOr(0f).coerceIn(0f, 1f),
+        blackFloor = blackFloor.finiteOr(0f).coerceIn(0f, 1f),
+        paperDmaxTint = paperDmaxTint.finiteOr(0f).coerceIn(0f, 1f),
+        pushPull = pushPull.finiteOr(0f).coerceIn(-2f, 2f),
         grain = grain.finiteOr(0f).coerceIn(0f, 1f),
         grainSize = grainSize.finiteOr(0.5f).coerceIn(0f, 1f),
         grainSoftness = grainSoftness.finiteOr(0f).coerceIn(0f, 1f),
+        grainClump = grainClump.finiteOr(0f).coerceIn(0f, 1f),
         grainColor = grainColor.finiteOr(0f).coerceIn(0f, 1f),
         colorGrain = colorGrain.finiteOr(0f).coerceIn(0f, 1f),
         lightLeak = lightLeak.finiteOr(0f).coerceIn(0f, 1f),

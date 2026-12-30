@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "look-core/**"
       - "reelLit/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -62,7 +63,7 @@ jobs:
           UPDATER_GITHUB_PAT: ${{ secrets.UPDATER_GITHUB_PAT }}
         run: |
           chmod +x gradlew
-          ./gradlew :reelLit:assembleRelease --no-daemon
+          ./gradlew :look-core:test :reelLit:testDebugUnitTest :reelLit:assembleRelease --no-daemon
 
       - name: Prepare release asset
         run: cp reelLit/build/outputs/apk/release/reelLit-release.apk reelLits-latest.apk

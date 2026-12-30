@@ -146,24 +146,15 @@ class PresetArchiveTest {
         assertTrue("preset.json must be in the archive", entries.containsKey(PresetArchive.JSON_ENTRY))
         assertTrue("custom cube must be embedded", entries.containsKey(PresetArchive.LUT_ENTRY))
         val json = JSONObject(String(entries.getValue(PresetArchive.JSON_ENTRY), Charsets.UTF_8))
-        // The public v1 spec key set. Any new FilmTemplate/LookParams field must
-        // be added to PresetArchive or this gate goes red.
-        val required = listOf(
-            "schemaVersion", "app", "name", "iconKey", "accentHex", "lutFileName",
-            "intensity", "exposureEv", "brightness", "contrast", "highlights",
-            "shadows", "warmth", "grain", "grainSize", "grainClump", "halation",
-            "halationContrast", "bloom", "chromaAberration", "fade", "paperDmaxTint",
-            "lensSoftness", "cornerSoftness", "highlightRolloff", "colorGrain",
-            "lightLeak", "pushPull", "vignette", "blackFloor", "whites", "blacks",
-            "tint", "vibrance", "saturation", "clarity", "dehaze", "splitShadowHue",
-            "splitShadowSat", "splitHighlightHue", "splitHighlightSat", "splitBalance",
-            "hslHue", "hslSat", "hslLum", "curveLuma", "curveRed", "curveGreen",
-            "curveBlue"
-        )
-        for (key in required) {
+        // Canonical .filmlit v3 nested sections.
+        for (key in listOf(
+            "schemaVersion", "app", "name", "iconKey", "accentHex",
+            "lut", "light", "whiteBalance", "curves", "color",
+            "grading", "calibration", "optics", "film"
+        )) {
             assertTrue("preset.json missing '$key'", json.has(key))
         }
-        assertEquals(1, json.getInt("schemaVersion"))
+        assertEquals(3, json.getInt("schemaVersion"))
         assertEquals("phosLit", json.getString("app"))
     }
 
@@ -274,6 +265,7 @@ class PresetArchiveTest {
         try {
             PresetArchive.importFromStream(ByteArrayInputStream(zip.toByteArray()), store)
             throw AssertionError("path traversal in lutFileName must be rejected")
+        } catch (expected: SecurityException) {
         } catch (expected: IllegalArgumentException) {
         }
         assertNull(store.savedLutBytes)
@@ -298,6 +290,7 @@ class PresetArchiveTest {
         try {
             PresetArchive.importFromStream(ByteArrayInputStream(fatZip.toByteArray()), store)
             throw AssertionError("oversized lut.cube must be rejected")
+        } catch (expected: SecurityException) {
         } catch (expected: IllegalArgumentException) {
         }
         assertNull(store.savedLutBytes)
