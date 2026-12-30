@@ -117,7 +117,7 @@ class StabilityReleaseTest {
             noopStorage
         )
         assertEquals("builtin:matinee_35", imported.lutFileName)
-        assertEquals(1.08f, imported.contrast, 1e-4f)
+        assertEquals(1.16f, imported.contrast, 1e-4f)
         assertEquals(1.04f, imported.saturation, 1e-4f)
         assertEquals(0.86f, imported.grainSize, 1e-4f)
     }

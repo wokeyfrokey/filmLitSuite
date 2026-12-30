@@ -284,16 +284,16 @@ data class CanonicalLook(
 
         // phosLit v1 -> canonical v3 normalization helpers
         fun v1BrightnessToV3(v1: Float): Float = (v1.nanOr(0f) * 2f).coerceIn(-1f, 1f)
-        fun v1ContrastToV3(v1: Float): Float = ((v1.nanOr(1f) - 1f) * 2f).coerceIn(-1f, 1f)
+        fun v1ContrastToV3(v1: Float): Float = (v1.nanOr(1f) - 1f).coerceIn(-1f, 1f)
         fun v1SaturationToV3(v1: Float): Float = (v1.nanOr(1f) - 1f).coerceIn(-1f, 1f)
-        fun v1GrainToV3(v1: Float): Float = (v1.nanOr(0f) / 0.4f).coerceIn(0f, 1f)
+        fun v1GrainToV3(v1: Float): Float = v1.nanOr(0f).coerceIn(0f, 1f)
         fun v1GrainSizeToV3(v1: Float): Float = ((v1.nanOr(1f) - 0.5f) / 2f).coerceIn(0f, 1f)
 
         // canonical v3 -> phosLit v1 inverse helpers (used by Phase 2 adapters)
         fun v3BrightnessToV1(v3: Float): Float = (v3.nanOr(0f) * 0.5f).coerceIn(-0.5f, 0.5f)
-        fun v3ContrastToV1(v3: Float): Float = (1f + v3.nanOr(0f) * 0.5f).coerceIn(0.5f, 1.5f)
+        fun v3ContrastToV1(v3: Float): Float = (1f + v3.nanOr(0f)).coerceIn(0.5f, 1.5f)
         fun v3SaturationToV1(v3: Float): Float = (1f + v3.nanOr(0f)).coerceIn(0f, 2f)
-        fun v3GrainToV1(v3: Float): Float = (v3.nanOr(0f) * 0.4f).coerceIn(0f, 0.4f)
+        fun v3GrainToV1(v3: Float): Float = v3.nanOr(0f).coerceIn(0f, 0.4f)
         fun v3GrainSizeToV1(v3: Float): Float = (0.5f + v3.nanOr(0.25f) * 2f).coerceIn(0.5f, 2.5f)
     }
 }

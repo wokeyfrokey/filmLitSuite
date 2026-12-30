@@ -577,7 +577,7 @@ class PhosLitQaSuiteTest {
             assertTrue("reelLit must not invert uBlacks",
                 reelRenderer.contains("col += uBlacks") && !reelRenderer.contains("col -= uBlacks"))
             assertTrue("reelLit contrast slope must match phosLit 1:1",
-                reelRenderer.contains("clamp(1.0 + effContrast, 0.2, 2.0)") ||
+                reelRenderer.contains("clamp((1.0 + uContrast) * (1.0 + uPushPull * 0.14), 0.2, 2.0)") ||
                     reelRenderer.contains("clamp(1.0 + uContrast, 0.2, 2.0)"))
             assertTrue("reelLit clarity gain must match phosLit",
                 reelRenderer.contains("uClarity * 0.90"))
@@ -657,7 +657,7 @@ class PhosLitQaSuiteTest {
         assertEquals(0.45f, imported.colorDensity, 1e-4f)
         assertEquals(0.55f, imported.grainSoftness, 1e-4f)
         assertEquals(0.35f, imported.grainColor, 1e-4f)
-        assertEquals(1.07f, imported.contrast, 1e-3f)
+        assertEquals(1.14f, imported.contrast, 1e-3f)
         assertEquals(1.0f, imported.saturation, 1e-4f)
         assertEquals(1.22f, imported.grainSize, 1e-4f)
         assertEquals(200f, imported.splitShadowHue, 1e-3f)

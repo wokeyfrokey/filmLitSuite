@@ -68,9 +68,9 @@ class FilmlitCoreContractTest {
             put("lutFileName", "custom_lab.cube")
             put("intensity", 0.80)
             put("brightness", 0.25)       // -> 0.50
-            put("contrast", 1.20)         // -> 0.40
+            put("contrast", 1.20)         // -> 0.20 (1:1 slope offset)
             put("saturation", 1.35)       // -> 0.35
-            put("grain", 0.20)            // -> 0.50
+            put("grain", 0.20)            // -> 0.20 (1:1 optical amplitude)
             put("grainSize", 1.50)        // -> 0.50
             put("grainColor", 0.30)
             put("colorGrain", 0.15)
@@ -102,9 +102,9 @@ class FilmlitCoreContractTest {
         assertEquals("Legacy Still", imported.name)
         assertEquals(0.80f, look.lutIntensity, 1e-4f)
         assertEquals(0.50f, look.brightness, 1e-4f)
-        assertEquals(0.40f, look.contrast, 1e-4f)
+        assertEquals(0.20f, look.contrast, 1e-4f)
         assertEquals(0.35f, look.saturation, 1e-4f)
-        assertEquals(0.50f, look.grain, 1e-4f)
+        assertEquals(0.20f, look.grain, 1e-4f)
         assertEquals(0.50f, look.grainSize, 1e-4f)
         assertEquals(0.30f, look.grainColor, 1e-4f)
         assertEquals(0.15f, look.colorGrain, 1e-4f)

@@ -262,7 +262,21 @@ change to both apps' output look.
 > film-physics block (`pushPull`, `blackFloor`, `paperDmaxTint`, `grainClump`,
 > `cornerSoftness`, `halationContrast`) and the grading/calibration/HSL blocks
 > **must** sit behind `if (abs(uParam) > 0.001)` or a precomputed float guard
-> (`uHasGrading`, `uHasCalib`, `uHasHsl`).
+> (`uHasGrading`, `uHasCalib`, `uHasHsl`). The 3-level isotropic linear-light
+> glow pyramid (`L0 360×640 → L1 180×320 → L2 90×160`) is strictly skipped when
+> `halation <= 0.001 && bloom <= 0.001`.
+>
+> **Unit-to-Shader Gain Lock:** Canonical `contrast` (`-1..1`) maps 1:1 to
+> slope offset (`phosLit: 1.0 + contrast`, `reelLit: 1.0 + uContrast`); canonical
+> `grain` (`0..1`) maps 1:1 to optical amplitude (clamped `0..0.4` in `phosLit`).
+> `reelLit`'s `denoiseChromaPreGrade` and `clarity` noise-coring (`smoothstep(0.010, 0.035, abs(detailLuma))`)
+> are documented video-only exceptions that remain exact identity on flat synthetic patches.
+>
+> **Automated Parity Tolerances (`CrossAppShaderParityTest`):**
+> - 1D Color/Tone matrix (12 ColorChecker patches + 256-step gray ramp): `<= 0.005` per-channel max delta (`<= 1e-4` neutral).
+> - 2D Spatial Glow pyramid (halation + bloom, H/V isotropy, `+1.0 EV`, sky suppression): `<= 0.025` delta, H/V spread ratio `0.90..1.10`.
+> - Grain RMS variance parity (dark `0.15`, mid `0.50`, bright `0.85`): calibrated via `fineRmsGain = 1.312` on crisp monochrome grain.
+> - Shared 33³ built-in LUT tables: bit-exact (`0.0f` max delta via `:look-core`).
 
 ### 4.2 Shared built-in procedural stocks (no brand/film trademarks)
 Generated purely in code in `:look-core` as 33³ `CubeLut`s — identical 16-stock
