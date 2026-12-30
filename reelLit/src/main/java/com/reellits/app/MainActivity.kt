@@ -471,27 +471,45 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingPresetIntent(intent)
+    }
+
     private fun handleIncomingPresetIntent(intent: android.content.Intent?) {
         if (intent?.action != android.content.Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
+        intent.data = null
         lifecycleScope.launch {
-            val stream = contentResolver.openInputStream(uri) ?: return@launch
-            val result = stream.use { PresetArchive.importFrom(this@MainActivity, it) }
-            result.onSuccess { imported ->
-                imported.customLut?.let { lut ->
-                    customLuts[lut.id] = lut
-                    renderer.uploadLut(lut)
+            try {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val stream = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Unable to read preset file")
+                    stream.use { PresetArchive.importFrom(this@MainActivity, it) }
                 }
-                presets.add(imported.params)
-                templateStore.saveAll(presets)
-                activePreset = imported.params
-                uploadCurrentLut()
-                renderer.setParams(activePreset)
-                updateFormatPill()
-                presetAdapter.submit(presets, activePreset.id)
-                Toast.makeText(this@MainActivity, "Imported ${imported.params.name}", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this@MainActivity, "Preset import failed: ${it.message}", Toast.LENGTH_LONG).show()
+                result.onSuccess { imported ->
+                    imported.customLut?.let { lut ->
+                        customLuts[lut.id] = lut
+                        renderer.uploadLut(lut)
+                    }
+                    presets.add(imported.params)
+                    templateStore.saveAll(presets)
+                    activePreset = imported.params
+                    uploadCurrentLut()
+                    renderer.setParams(activePreset)
+                    updateFormatPill()
+                    presetAdapter.submit(presets, activePreset.id)
+                    if (dockState == DockState.PRESET_EDITOR) {
+                        b.editorPresetName.setText(activePreset.name)
+                        renderTabContent()
+                    }
+                    Toast.makeText(this@MainActivity, "Imported ${imported.params.name}", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "Preset import failed: ${it.message ?: "invalid preset"}", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Preset import failed: ${e.message ?: "unreadable file"}", Toast.LENGTH_LONG).show()
             }
         }
     }

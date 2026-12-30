@@ -382,4 +382,70 @@ class FilmlitCoreContractTest {
         assertArrayEquals(id.data, reparsed.data, 1e-4f)
         assertNull(BuiltInFilmLuts.displayLabel(null))
     }
+
+    @Test
+    fun extremeStacksRoundTripAndCorruptInputsDoNotCrash() {
+        val storage = FakeLutStorage()
+        val extremeMax = FilmlitArchive.FilmlitPreset(
+            id = "ext_max",
+            name = "Extreme Max",
+            look = CanonicalLook(
+                pushPull = 2f,
+                gradingShadows = ColorWheelGrade(10f, 1f, 1f),
+                gradingMidtones = ColorWheelGrade(120f, 1f, 1f),
+                gradingHighlights = ColorWheelGrade(240f, 1f, 1f),
+                gradingGlobal = ColorWheelGrade(350f, 1f, 1f),
+                calibRedHue = 1f, calibRedSat = 1f,
+                calibGreenHue = 1f, calibGreenSat = 1f,
+                calibBlueHue = 1f, calibBlueSat = 1f,
+                sharpen = 1f, blackFloor = 1f, paperDmaxTint = 1f,
+                grainClump = 1f, cornerSoftness = 1f,
+                halationContrast = 1f, halation = 1f, bloom = 1f
+            )
+        )
+        val outMax = ByteArrayOutputStream()
+        FilmlitArchive.exportToStream(extremeMax, "phosLit", storage, outMax)
+        val impMax = FilmlitArchive.importFromStream(ByteArrayInputStream(outMax.toByteArray()), storage)
+        assertEquals(2f, impMax.look.pushPull, 1e-4f)
+        assertEquals(1f, impMax.look.gradingShadows.lum, 1e-4f)
+        assertEquals(1f, impMax.look.calibBlueSat, 1e-4f)
+        assertEquals(1f, impMax.look.halationContrast, 1e-4f)
+
+        val extremeMin = extremeMax.copy(
+            id = "ext_min",
+            look = extremeMax.look.copy(
+                pushPull = -2f,
+                gradingShadows = ColorWheelGrade(10f, 0f, -1f),
+                gradingMidtones = ColorWheelGrade(120f, 0f, -1f),
+                gradingHighlights = ColorWheelGrade(240f, 0f, -1f),
+                gradingGlobal = ColorWheelGrade(350f, 0f, -1f),
+                calibRedHue = -1f, calibRedSat = -1f,
+                calibGreenHue = -1f, calibGreenSat = -1f,
+                calibBlueHue = -1f, calibBlueSat = -1f
+            )
+        )
+        val outMin = ByteArrayOutputStream()
+        FilmlitArchive.exportToStream(extremeMin, "reelLit", storage, outMin)
+        val impMin = FilmlitArchive.importFromStream(ByteArrayInputStream(outMin.toByteArray()), storage)
+        assertEquals(-2f, impMin.look.pushPull, 1e-4f)
+        assertEquals(-1f, impMin.look.gradingGlobal.lum, 1e-4f)
+        assertEquals(-1f, impMin.look.calibRedHue, 1e-4f)
+
+        val nanJson = """{"schemaVersion":3,"name":"Bad","look":{"exposureEv":"NaN","pushPull":"Infinity","sharpen":"-Infinity"}}"""
+        val impNan = FilmlitArchive.importFromStream(
+            ByteArrayInputStream(nanJson.toByteArray(Charsets.UTF_8)),
+            storage
+        )
+        assertTrue(impNan.look.exposureEv.isFinite())
+        assertTrue(impNan.look.pushPull.isFinite())
+        assertTrue(impNan.look.sharpen.isFinite())
+
+        val truncatedZip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x01)
+        try {
+            FilmlitArchive.importFromStream(ByteArrayInputStream(truncatedZip), storage)
+            fail("Expected truncated ZIP to fail cleanly")
+        } catch (_: Exception) {
+            // Expected
+        }
+    }
 }

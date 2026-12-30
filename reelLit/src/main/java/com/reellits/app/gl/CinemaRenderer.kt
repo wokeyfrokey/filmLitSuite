@@ -1460,6 +1460,9 @@ class CinemaRenderer(
             clarityFboC = 0; clarityFboD = 0; clarityTexC = 0; clarityTexD = 0
             blurMidFboA = 0; blurMidFboB = 0; blurMidTexA = 0; blurMidTexB = 0
             blurWideFboA = 0; blurWideFboB = 0; blurWideTexA = 0; blurWideTexB = 0
+            blurWidth = 0; blurHeight = 0
+            blurMidW = 0; blurMidH = 0
+            blurWideW = 0; blurWideH = 0
         }
     }
 

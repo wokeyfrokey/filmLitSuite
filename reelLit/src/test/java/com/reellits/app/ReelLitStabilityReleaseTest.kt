@@ -326,4 +326,46 @@ class ReelLitStabilityReleaseTest {
         assertEquals(-0.15f, canonical.gradingShadows.lum, 1e-4f)
         assertEquals(0.22f, canonical.paperDmaxTint, 1e-4f)
     }
+
+    @Test
+    fun toJsonSanitizesNonFiniteAndExtremeStacksRoundTrip() {
+        val hostile = CinemaLookParams(
+            exposureEv = Float.NaN,
+            pushPull = Float.POSITIVE_INFINITY,
+            shadowLum = Float.NEGATIVE_INFINITY,
+            calibRedHue = Float.NaN,
+            sharpen = Float.POSITIVE_INFINITY
+        )
+        val safeJson = TemplateStore.toJson(hostile)
+        assertEquals(0.0, safeJson.getDouble("exposureEv"), 1e-5)
+        assertEquals(0.0, safeJson.getDouble("pushPull"), 1e-5)
+        assertEquals(0.0, safeJson.getDouble("shadowLum"), 1e-5)
+        assertEquals(0.0, safeJson.getDouble("calibRedHue"), 1e-5)
+        assertEquals(0.0, safeJson.getDouble("sharpen"), 1e-5)
+
+        val extreme = CinemaLookParams(
+            pushPull = 2f,
+            shadowLum = 1f, midtoneLum = -1f, highlightLum = 1f, globalLum = -1f,
+            calibRedHue = 1f, calibRedSat = -1f, calibGreenHue = 1f, calibGreenSat = -1f,
+            calibBlueHue = 1f, calibBlueSat = -1f,
+            sharpen = 1f, blackFloor = 1f, paperDmaxTint = 1f,
+            grainClump = 1f, cornerSoftness = 1f, halationContrast = 1f,
+            halation = 1f, bloom = 1f
+        )
+        val rt = TemplateStore.fromJson(TemplateStore.toJson(extreme.deepCopy()))
+        assertEquals(2f, rt.pushPull, 1e-4f)
+        assertEquals(1f, rt.shadowLum, 1e-4f)
+        assertEquals(-1f, rt.midtoneLum, 1e-4f)
+        assertEquals(1f, rt.halationContrast, 1e-4f)
+
+        val rendererCandidates = listOf(
+            java.io.File("src/main/java/com/reellits/app/gl/CinemaRenderer.kt"),
+            java.io.File("reelLit/src/main/java/com/reellits/app/gl/CinemaRenderer.kt")
+        )
+        val rendererSrc = rendererCandidates.first { it.isFile }.readText()
+        assertTrue(rendererSrc.contains("glDeleteFramebuffers(2, intArrayOf(blurMidFboA, blurMidFboB)"))
+        assertTrue(rendererSrc.contains("glDeleteFramebuffers(2, intArrayOf(blurWideFboA, blurWideFboB)"))
+        assertTrue(rendererSrc.contains("glDeleteProgram(glowThresholdProgram)"))
+        assertTrue(rendererSrc.contains("glDeleteProgram(pyrBlurProgram)"))
+    }
 }

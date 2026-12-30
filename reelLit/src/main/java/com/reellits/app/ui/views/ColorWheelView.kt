@@ -48,8 +48,8 @@ class ColorWheelView @JvmOverloads constructor(
     }
 
     fun setHueSat(hueDeg: Float, sat: Float) {
-        this.hueDeg = ((hueDeg % 360f) + 360f) % 360f
-        this.sat = sat.coerceIn(0f, 1f)
+        this.hueDeg = if (hueDeg.isFinite()) ((hueDeg % 360f) + 360f) % 360f else 0f
+        this.sat = if (sat.isFinite()) sat.coerceIn(0f, 1f) else 0f
         invalidate()
     }
 
@@ -86,23 +86,34 @@ class ColorWheelView @JvmOverloads constructor(
         canvas.drawCircle(dx, dy, 12f, dotStrokePaint)
     }
 
+    override fun performClick(): Boolean = super.performClick()
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        parent?.requestDisallowInterceptTouchEvent(true)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 val cx = width / 2f
                 val cy = height / 2f
                 val r = (min(width, height) / 2f - 10f).coerceAtLeast(10f)
                 val vx = event.x - cx
                 val vy = event.y - cy
                 val d = hypot(vx, vy)
-                val s = (d / r).coerceIn(0f, 1f)
+                val s = if (r > 0f) (d / r).coerceIn(0f, 1f) else 0f
                 var deg = Math.toDegrees(atan2(vy.toDouble(), vx.toDouble())).toFloat()
                 if (deg < 0f) deg += 360f
                 hueDeg = deg
                 sat = s
                 onColorChanged?.invoke(hueDeg, sat)
                 invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
         }

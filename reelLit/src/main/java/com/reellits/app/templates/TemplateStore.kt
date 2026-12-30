@@ -268,7 +268,8 @@ class TemplateStore(context: Context) {
             }
         }
 
-        fun toJson(p: CinemaLookParams): JSONObject = JSONObject().apply {
+        fun toJson(raw: CinemaLookParams): JSONObject = JSONObject().apply {
+            val p = raw.sanitized()
             put("schema", 2)
             put("id", p.id)
             put("name", p.name)

@@ -103,7 +103,8 @@ class OpticsAuditTest {
             }
             // Link 6: persisted in store json, archive json (write+parse via FilmlitArchive) and sidecar.
             assertTrue("$field: TemplateStore does not serialize it",
-                storeSrc.contains("put(\"$field\", t.$field.toDouble())"))
+                storeSrc.contains("put(\"$field\", s.$field.toDouble())") ||
+                    storeSrc.contains("put(\"$field\", t.$field.toDouble())"))
             assertTrue("$field: TemplateStore does not parse it",
                 storeSrc.contains("optDouble(\"$field\""))
             assertTrue("$field: archive does not serialize/parse it",
@@ -111,7 +112,8 @@ class OpticsAuditTest {
                     archiveSrc.contains("toCanonicalLook") ||
                     archiveSrc.contains("fromCanonicalLook"))
             assertTrue("$field: sidecar does not record it",
-                encoderSrc.contains("put(\"$field\", look.$field.toDouble())"))
+                encoderSrc.contains("put(\"$field\", safe.$field.toDouble())") ||
+                    encoderSrc.contains("put(\"$field\", look.$field.toDouble())"))
         }
     }
 
@@ -121,7 +123,8 @@ class OpticsAuditTest {
             "hslHue", "hslSat", "hslLum", "curveLuma", "curveRed", "curveGreen", "curveBlue"
         )) {
             assertTrue("$field missing from sidecar",
-                encoderSrc.contains("bandJson(look.$field)"))
+                encoderSrc.contains("bandJson(safe.$field)") ||
+                    encoderSrc.contains("bandJson(look.$field)"))
             assertTrue("$field missing from archive",
                 archiveSrc.contains("\"$field\""))
             assertTrue("$field missing from store",

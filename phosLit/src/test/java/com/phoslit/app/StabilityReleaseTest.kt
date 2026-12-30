@@ -29,7 +29,17 @@ class StabilityReleaseTest {
             intensity = 0.58f,
             grain = 0.28f,
             halation = 0.36f,
-            vignette = 0.22f
+            vignette = 0.22f,
+            sharpen = 0.12f,
+            splitShadowLum = -0.1f,
+            splitMidtoneSat = 0.15f,
+            splitMidtoneLum = 0.05f,
+            splitHighlightLum = 0.08f,
+            splitGlobalSat = 0.04f,
+            splitGlobalLum = -0.02f,
+            calibRedHue = 0.1f,
+            calibBlueSat = -0.08f,
+            extraMotionJson = "{\"gateWeave\":0.2}"
         )
         val dup = original.deepCopy(id = "dup", name = "35mm Pierce Copy")
         dup.hslHue[0] = 0.9f
@@ -47,6 +57,16 @@ class StabilityReleaseTest {
         assertEquals(0f, original.curveRed[1], 1e-5f)
         assertEquals(0f, original.curveGreen[1], 1e-5f)
         assertEquals(0f, original.curveBlue[1], 1e-5f)
+        assertEquals(0.12f, dup.sharpen, 1e-5f)
+        assertEquals(-0.1f, dup.splitShadowLum, 1e-5f)
+        assertEquals(0.15f, dup.splitMidtoneSat, 1e-5f)
+        assertEquals(0.05f, dup.splitMidtoneLum, 1e-5f)
+        assertEquals(0.08f, dup.splitHighlightLum, 1e-5f)
+        assertEquals(0.04f, dup.splitGlobalSat, 1e-5f)
+        assertEquals(-0.02f, dup.splitGlobalLum, 1e-5f)
+        assertEquals(0.1f, dup.calibRedHue, 1e-5f)
+        assertEquals(-0.08f, dup.calibBlueSat, 1e-5f)
+        assertEquals("{\"gateWeave\":0.2}", dup.extraMotionJson)
     }
 
     @Test
@@ -62,6 +82,18 @@ class StabilityReleaseTest {
             exposureEv = Float.POSITIVE_INFINITY,
             contrast = Float.NaN,
             colorDensity = Float.NEGATIVE_INFINITY,
+            sharpen = Float.NaN,
+            splitShadowLum = Float.POSITIVE_INFINITY,
+            splitMidtoneLum = Float.NEGATIVE_INFINITY,
+            splitHighlightLum = Float.NaN,
+            splitGlobalLum = Float.POSITIVE_INFINITY,
+            splitBlending = Float.NaN,
+            calibRedHue = Float.NaN,
+            calibRedSat = Float.POSITIVE_INFINITY,
+            calibGreenHue = Float.NEGATIVE_INFINITY,
+            calibGreenSat = Float.NaN,
+            calibBlueHue = Float.POSITIVE_INFINITY,
+            calibBlueSat = Float.NEGATIVE_INFINITY,
             hslHue = floatArrayOf(Float.NaN, 5f),
             hslSat = FloatArray(0),
             hslLum = floatArrayOf(Float.POSITIVE_INFINITY)
@@ -70,6 +102,18 @@ class StabilityReleaseTest {
         assertEquals(0f, bad.exposureEv, 1e-5f)
         assertEquals(1f, bad.contrast, 1e-5f)
         assertEquals(0f, bad.colorDensity, 1e-5f)
+        assertEquals(0f, bad.sharpen, 1e-5f)
+        assertEquals(0f, bad.splitShadowLum, 1e-5f)
+        assertEquals(0f, bad.splitMidtoneLum, 1e-5f)
+        assertEquals(0f, bad.splitHighlightLum, 1e-5f)
+        assertEquals(0f, bad.splitGlobalLum, 1e-5f)
+        assertEquals(0.5f, bad.splitBlending, 1e-5f)
+        assertEquals(0f, bad.calibRedHue, 1e-5f)
+        assertEquals(0f, bad.calibRedSat, 1e-5f)
+        assertEquals(0f, bad.calibGreenHue, 1e-5f)
+        assertEquals(0f, bad.calibGreenSat, 1e-5f)
+        assertEquals(0f, bad.calibBlueHue, 1e-5f)
+        assertEquals(0f, bad.calibBlueSat, 1e-5f)
         assertEquals(LookParams.HSL_BANDS, bad.hslHue.size)
         assertEquals(LookParams.HSL_BANDS, bad.hslSat.size)
         assertEquals(LookParams.HSL_BANDS, bad.hslLum.size)
